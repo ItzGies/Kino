@@ -43,15 +43,18 @@ files that hold H.264 video, with any common audio (AAC, AC-3, E-AC-3, DTS, Opus
 - BMW with iDrive 7 (MGU, `ID7`), root SSH, the [MGU Store](https://github.com/robertnisipeanu/mgu-store) installed.
 - Internet through the Store's uplink (phone hotspot, Wi-Fi, LTE stick).
 - From the Store's sources: `mgu-render` 0.6.11+, `mgu-deploy` 0.7.0, `mgu-python` 1.0.2, `mgu-inputgate` 1.0.0;
-  from `JustAnotherPU/mgu-apps`: `jap-node22`. Kino adds `kn-ffmpeg` (a static FFmpeg 6.0.1, ~150 MB on `/var/opt`).
+  from `JustAnotherPU/mgu-apps`: `jap-node22`. Kino adds `kn-ffmpeg` (a minimal FFmpeg 6.1.2, ~20 MB on `/var/opt`).
 
-## Install (once you have published a release)
+## Install
 
-1. Build and publish a release from your fork (see [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md)): the app package needs
-   the `oap-sdk` extracted from a BMW app on your own car, so nobody can ship it for you.
-2. In the MGU Store: Sources -> Add source -> `<you>/kino` -> Releases. Install **Kino** (it brings `kn-kino-d`,
-   `kn-ffmpeg` and `jap-node22`).
-3. Open Kino. Movies and Series show Cinemeta's catalogs at once. To play anything, add a stream addon: Addons ->
+The repository is a Store **repo tree** (`mgu-repo.json`): the head unit builds the app itself, against the BMW SDK
+already on it, and installs the two tools from programs committed by the `prebuilt` workflow (Actions tab).
+
+1. In the MGU Store: Sources -> Add source -> `JustAnotherPU/mgu-apps` -> Releases (it has `jap-node22`, the Node.js
+   the service runs on; skip if RideTube is installed).
+2. Sources -> Add source -> `ItzGies/kino` -> **Branch** -> `main`.
+3. Store -> **Kino** -> Install. It brings `kn-kino-d` and `kn-ffmpeg`. Restart the head unit if the Store asks.
+4. Open Kino. Movies and Series show Cinemeta's catalogs at once. To play anything, add a stream addon: Addons ->
    Add an addon -> scan the QR code with a phone on the car's hotspot -> paste the addon's `.../manifest.json` link.
 
 ## Settings

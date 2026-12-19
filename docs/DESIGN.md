@@ -53,7 +53,7 @@ the parked rules and the UI kit for nothing. Kino keeps all of that and changes:
 | Torrents | Not played (flash wear, upload, CPU on the head unit); direct links only |
 | Links with tokens (debrid) | The link reaches the fetcher on its stdin, never a file or the log; FFmpeg/ffprobe messages are redacted |
 | HTTPS verification | FFmpeg runs with `-tls_verify 1` against mgu-python's CA bundle |
-| Glibc 2.27 on the unit | A fully static FFmpeg build (`kn-ffmpeg`) |
+| Glibc 2.27 on the unit | `kn-ffmpeg`: a minimal FFmpeg 6.1.2 (LGPL parts, OpenSSL linked in, ~10 MB each) built on Ubuntu 18.04 by the `prebuilt` workflow; the fetcher tests run against it there |
 
 ## 4. Rolling audio in detail
 

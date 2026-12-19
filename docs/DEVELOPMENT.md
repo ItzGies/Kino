@@ -17,6 +17,16 @@ Paths and commands below are from the repository root.
 | `native/mgu-render-id7-touch` | Full-width touch, the optional Store tool that gives apps the screen's left edge |
 | `tools/release.py` | lays out the Store catalog (`catalog.json` and its assets) |
 
+## Installing from GitHub (repo tree)
+
+`mgu-repo.json` lists the app (built on the head unit by `kit/tools/build.py`) and the two tools. Their programs
+(`native/kn-kino-d/prebuilt/ytdec`, `native/kn-ffmpeg/prebuilt/ffmpeg`, `ffprobe`) are committed by
+`.github/workflows/prebuilt.yml`, which builds them on Ubuntu 18.04 and runs the tests first. Run it once from the
+Actions tab after the first push; it runs again by itself when their sources change on `main`.
+
+`kit/tools/test_kino_app.js` (RideTube's app suite) passes up to the player's SponsorBlock checks, which are
+YouTube's: the rest of it still needs adapting to Kino.
+
 ## Build and test on a computer
 
 ```sh
@@ -34,7 +44,7 @@ A release needs an `oap-sdk` folder extracted from a BMW app you own (`node kit/
 python3 kit/tools/build.py kn_kino && node kit/tools/test_kino_app.js
 export MGU_STORE=<a clone of the MGU Store>
 (cd native/kn-kino-d && ./build.sh)
-(cd native/kn-ffmpeg && ./build.sh)      # pin FFMPEG_SHA256 in it first (see its header)      # jap-node22 is built in github.com/JustAnotherPU/mgu-apps
+sh native/kn-ffmpeg/build-ffmpeg.sh native/kn-ffmpeg/prebuilt   # on Ubuntu 18.04 for the car (the prebuilt workflow does it)      # jap-node22 is built in github.com/JustAnotherPU/mgu-apps
 python3 tools/release.py      # dist/release/ (with mgu-apps' jap-node22, sha256-pinned): upload every file to a GitHub release tagged "catalog"
 ```
 

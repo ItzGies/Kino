@@ -1,0 +1,88 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Builds the two programs the MGU Store cannot build on the head unit and commits them, so the repository can be added
+# to the Store as a repo tree (mgu-repo.json) and installed straight from GitHub:
+#   native/kn-kino-d/prebuilt/ytdec       the GPU video decoder (native/ytdec, Ubuntu 18.04 toolchain in docker)
+#   native/kn-ffmpeg/prebuilt/ffmpeg, ffprobe   a minimal FFmpeg (native/kn-ffmpeg/build-ffmpeg.sh, in Ubuntu 18.04)
+# Both link only the glibc 2.27 the MGU has. The fetcher and daemon tests run against the FFmpeg just built before
+# anything is committed. Run it from the Actions tab (Run workflow), or it runs when their sources change on main.
+name: prebuilt
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - native/ytdec/**
+      - native/kn-ffmpeg/build-ffmpeg.sh
+      - native/kn-kino-d/kinofetch.py
+      - native/kn-kino-d/kino.js
+      - native/kn-kino-d/ytd.js
+      - native/kn-kino-d/test/**
+      - kit/tools/oapgen/gen.js
+      - .github/workflows/prebuilt.yml
+permissions:
+  contents: write
+concurrency:
+  group: prebuilt
+  cancel-in-progress: false
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Test tools (the system FFmpeg with libx264 makes the test movies)
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg python3 >/dev/null
+
+      - name: ytdec (native/ytdec, make target in its Ubuntu 18.04 image)
+        run: |
+          cd native/ytdec
+          make test
+          make target
+          file build/target/ytdec | grep -q 'ELF 64-bit.*x86-64'
+          mkdir -p ../kn-kino-d/prebuilt
+          cp build/target/ytdec ../kn-kino-d/prebuilt/ytdec
+
+      - name: FFmpeg (minimal, in Ubuntu 18.04)
+        run: |
+          docker run --rm --platform linux/amd64 -v "$PWD:/w" -w /w \
+            ubuntu:18.04@sha256:dca176c9663a7ba4c1f0e710986f5a25e672842963d95b960191e2d9f7185ebe sh -c '
+              set -e
+              apt-get update -qq
+              DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends \
+                ca-certificates curl xz-utils build-essential nasm pkg-config libssl-dev zlib1g-dev file >/dev/null
+              sh native/kn-ffmpeg/build-ffmpeg.sh /tmp/ff "$(nproc)"
+              /tmp/ff/ffmpeg -hide_banner -version | head -1
+              cp /tmp/ff/* native/kn-ffmpeg/prebuilt/
+              chown -R '"$(id -u):$(id -g)"' native/kn-ffmpeg/prebuilt'
+          ls -la native/kn-ffmpeg/prebuilt
+          objdump -T native/kn-ffmpeg/prebuilt/ffmpeg | grep -o 'GLIBC_[0-9.]*' | sort -uV | tail -1
+
+      - name: Fetcher and daemon tests against the built FFmpeg
+        env:
+          KINO_FFMPEG: ${{ github.workspace }}/native/kn-ffmpeg/prebuilt/ffmpeg
+          KINO_FFPROBE: ${{ github.workspace }}/native/kn-ffmpeg/prebuilt/ffprobe
+        run: |
+          cd native/kn-kino-d
+          python3 -I test/test_kinofetch.py
+          node test/test_kino.js
+          node test/test_proxy.js
+
+      - name: App kit tests
+        run: |
+          node kit/tools/test_runtime.js
+          node kit/tools/test_life.js
+          node kit/tools/test_parked.js
+
+      - name: Commit the programs
+        run: |
+          cp kit/tools/oapgen/gen.js native/kn-kino-d/prebuilt/oapgen.js
+          cp LICENSE THIRD_PARTY_LICENSES native/kn-kino-d/prebuilt/
+          git config user.name "kino-prebuilt"
+          git config user.email "kino-prebuilt@users.noreply.github.com"
+          git add -f native/kn-kino-d/prebuilt native/kn-ffmpeg/prebuilt
+          if git diff --cached --quiet; then echo "nothing changed"; exit 0; fi
+          git commit -m "prebuilt: ytdec and FFmpeg from ${GITHUB_SHA::7}"
+          git push

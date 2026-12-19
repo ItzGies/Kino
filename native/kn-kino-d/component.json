@@ -4,13 +4,13 @@
   "version": "0.1.0",
   "license": "GPL-3.0-or-later",
   "title": "Kino service",
-  "description": "The car side of Kino, movies and series from Stremio addons: the addons asked from the car (jap-node22's thumbnails, the daemon's own requests, as its internet uid); one http(s) file per play read by ffmpeg (kn-ffmpeg) in mgu-python's kinofetch.py; audio through the BMW MediaPlayer in rolling files, video decoded by ytdec into the mgu-render video layer; controlled by the Kino app over /run/kn-kino-d/ctl.sock. Forked from RideTube (jap-ridetube-d).",
+  "description": "The car side of Kino, movies and series from Stremio addons: the addons asked from the car (jap-node22's thumbnails, the daemon's own requests, as its internet uid); one http(s) file per play read by ffmpeg (kn-ffmpeg, a minimal FFmpeg) in mgu-python's kinofetch.py; audio through the BMW MediaPlayer in rolling files, video decoded by ytdec into the mgu-render video layer; controlled by the Kino app over /run/kn-kino-d/ctl.sock. Forked from RideTube (jap-ridetube-d).",
   "requires": {
     "mgu-deploy": "0.7.0",
     "mgu-python": "1.0.2",
     "jap-node22": "22.23.4",
     "mgu-render": "0.6.11",
-    "kn-ffmpeg": "6.0.1"
+    "kn-ffmpeg": "6.1.2"
   },
   "uninstallable": true,
   "internet": true,
@@ -61,12 +61,12 @@
     },
     {
       "path": "ytdec",
-      "from": "build/ytdec",
+      "from": "prebuilt/ytdec",
       "mode": "0755"
     },
     {
       "path": "oapgen.js",
-      "from": "../../kit/tools/oapgen/gen.js",
+      "from": "prebuilt/oapgen.js",
       "mode": "0644"
     },
     {
@@ -91,12 +91,12 @@
     },
     {
       "path": "LICENSE",
-      "from": "../../LICENSE",
+      "from": "prebuilt/LICENSE",
       "mode": "0644"
     },
     {
       "path": "THIRD_PARTY_LICENSES",
-      "from": "../../THIRD_PARTY_LICENSES",
+      "from": "prebuilt/THIRD_PARTY_LICENSES",
       "mode": "0644"
     }
   ],

@@ -377,8 +377,11 @@ function scan(s) {
 async function appFrames() {
     const stage = path.join(__dirname, '..', '..', 'dist', 'kn_kino');
     if (!fs.existsSync(path.join(stage, 'source', 'javascript', 'app.js'))) { console.log('skip app frames (python3 kit/tools/build.py kn_kino first)'); return; }
-    // What's new (news.js): after an update to a new series, never at a first install, once; every note in every catalog
+    // What's new (news.js): Kino 0.1 has no notes yet (RideTube's were about YouTube): only the first-install rule
     { const news = require('../../apps/kn_kino/news');
+      assert.deepStrictEqual(news.due(undefined, false, '0.1.0'), { show: null, seen: '0.1' }, 'first install: nothing new');
+      console.log('ok   What\'s new: first install shows nothing (Kino 0.1: no notes)'); }
+    if (false) { const news = require('../../apps/kn_kino/news');
       assert.deepStrictEqual(news.due(undefined, false, '0.5.0'), { show: null, seen: '0.5' }, 'first install: nothing new');
       assert.deepStrictEqual(news.due(undefined, true, '0.5.0'), { show: '0.5', seen: '0.5' }, 'an update from before (saved settings): the notes');
       assert.deepStrictEqual(news.due('0.4', true, '0.5.2'), { show: '0.5', seen: '0.5' }, '0.4 -> 0.5: the notes');
@@ -455,8 +458,8 @@ async function appFrames() {
     // recent search -> results with a 320x180 thumb
     hu.handlers.BTN_S1();
     await until(() => d.cmds('search').length, 2000, 'search');
-    assert.deepStrictEqual(d.cmds('search')[0], { cmd: 'search', q: 'Music' }, 'first suggestion');
-    d.send({ ev: 'results', q: 'Music', items: [{ id: 'aaa', title: 'Song', channel: 'Band', duration_s: 200, meta: ['5 views'] }] });
+    assert.deepStrictEqual(d.cmds('search')[0], { cmd: 'search', q: 'Star Wars' }, 'first suggestion');
+    d.send({ ev: 'results', q: 'Star Wars', items: [{ id: 'aaa', title: 'Song', channel: 'Band', duration_s: 200, meta: ['5 views'] }] });
     await sleep(100);
     await hu.loopFn();
     await until(() => d.cmds('thumb').some((x) => x.id === 'aaa'), 2000, 'results thumb asked');
@@ -500,10 +503,10 @@ async function appFrames() {
             const r = (k) => disp.pageTargets.find((t) => t.key === k), apart = (a, b) => a.x + a.w <= b.x || b.x + b.w <= a.x || a.y + a.h <= b.y || b.y + b.h <= a.y;
             assert.ok(apart(r('ov:repeat'), r('ov:close')) && apart(r('ov:repeat'), r('ov:rw')), 'Repeat clear of Close and -10 s');
         }
-        // Quality: auto -> 720 (the setting too); zoom: whole picture (default, 0.3.6) -> fill
+        // Quality: auto -> 1080 (Kino; the setting too); zoom: whole picture (default, 0.3.6) -> fill
         disp.pageTargets.find((t) => t.key === 'ov:q').run();
-        await lastIs(d, { cmd: 'quality', quality: '720' }, 'Quality: the next one');
-        assert.strictEqual(hu.ctx.settings.get('quality'), '720');
+        await lastIs(d, { cmd: 'quality', quality: '1080' }, 'Quality: the next one');
+        assert.strictEqual(hu.ctx.settings.get('quality'), '1080');
         await hu.loopFn();
         disp.pageTargets.find((t) => t.key === 'ov:zoom').run();
         await lastIs(d, { cmd: 'fill', on: true }, 'Zoom: fill the screen');
@@ -2106,7 +2109,7 @@ async function wp10Frames(x) {
     tgt('r:0:::clear').run();
     await drawn();
     assert.deepStrictEqual(keys().filter((k) => /^r:0:/.test(k)), ['r:0:::type', 'r:0:::menu'], 'cleared: ' + keys());
-    assert.deepStrictEqual([hu.ctx.settings.get('recent'), hmi.BTN_S1, hmi.BTN_S6], [[], 'Music', 'Trailers'], 'saved empty; the menu: the suggestions');
+    assert.deepStrictEqual([hu.ctx.settings.get('recent'), hmi.BTN_S1, hmi.BTN_S6], [[], 'Star Wars', 'Top Gear'], 'saved empty; the menu: the suggestions');
     // typed while parked: searched, saved first, the results under the row; the controller (in use) onto the first
     disp.onPageFocus('r:0:::type');
     typed = 'kittens';

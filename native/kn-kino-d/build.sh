@@ -15,6 +15,8 @@ export SOURCE_DATE_EPOCH
 "$py" -I "$here/test/test_kinofetch.py"
 node "$here/test/test_kino.js"
 node "$here/test/test_proxy.js" >/dev/null
-mkdir -p "$here/build"
-cp "$ytdec" "$here/build/ytdec"
+mkdir -p "$here/prebuilt"
+cp "$ytdec" "$here/prebuilt/ytdec"
+cp "$here/../../kit/tools/oapgen/gen.js" "$here/prebuilt/oapgen.js"
+cp "$here/../../LICENSE" "$here/../../THIRD_PARTY_LICENSES" "$here/prebuilt/"
 node "$MGU_STORE/deploy/hu" artifact "$here" --out "$here/dist"

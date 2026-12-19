@@ -25,7 +25,9 @@ const ytlog = path.join(tmp, 'ytdec.calls');
     .forEach((f) => fs.writeFileSync(path.join(srcGen, f), JSON.stringify({ name: f })));
 process.env.FAKE_YTDEC_LOG = ytlog;
 const which = (x) => cp.execSync('command -v ' + x, { shell: '/bin/sh' }).toString().trim();   // (the fetcher's env has no PATH)
-const FF = process.env.KINO_FFMPEG || which('ffmpeg'), FP = process.env.KINO_FFPROBE || which('ffprobe'), PY = which('python3');
+const FF = which('ffmpeg'), PY = which('python3');   // the system's FFmpeg makes the test media
+// the FFmpeg the fetcher runs (kn-ffmpeg's build in CI), else the system's
+const FETCH_FF = process.env.KINO_FFMPEG || FF, FETCH_FP = process.env.KINO_FFPROBE || which('ffprobe');
 const SPEED = 10;
 
 // ---- media: a 100 s movie the car can play, one it cannot (4:4:4)
@@ -151,7 +153,7 @@ async function main() {
         someip: someip, srcGen: srcGen, ytdec: path.join(__dirname, 'fake_ytdec.js'), cacheDir: cache, logDir: tmp, sock: path.join(tmp, 'ctl.sock'),
         watchdogMs: 4000, stateDir: stateDir, noSetuid: true, spare: false, resume: false, fetchRetryMs: [], ramDir: null,
         streamAheadMs: 40000, streamBehindMs: 15000, minFreeMb: 1,
-        fetcher: [PY, '-I', path.join(__dirname, '..', 'kinofetch.py'), '--ffmpeg', FF, '--ffprobe', FP],
+        fetcher: [PY, '-I', path.join(__dirname, '..', 'kinofetch.py'), '--ffmpeg', FETCH_FF, '--ffprobe', FETCH_FP],
         ytRequest: (m, u, h, b, to) => ytdjs.ytRequest(m, u, h, b, to),
         log: (m) => { logs.push(m); if (process.env.KINO_LOG) console.log('  | ' + m); }
     });

@@ -1,0 +1,40 @@
+{
+  "schema": 1,
+  "components": [
+    {
+      "id": "kn_kino",
+      "kind": "app",
+      "path": "apps/kn_kino",
+      "mguHmi": [
+        "ID7"
+      ],
+      "uninstallable": true,
+      "requires": {
+        "kn-kino-d": "0.1.0",
+        "mgu-render": "0.6.11",
+        "mgu-inputgate": "1.0.0"
+      },
+      "build": {
+        "python": "kit/tools/build.py",
+        "args": [
+          "{id}"
+        ],
+        "sdk": "oap-sdk",
+        "output": "dist/{id}@{version}.tgz",
+        "shared": [
+          "kit"
+        ]
+      }
+    },
+    {
+      "id": "kn-kino-d",
+      "kind": "tool",
+      "path": "native/kn-kino-d"
+    },
+    {
+      "id": "kn-ffmpeg",
+      "kind": "tool",
+      "path": "native/kn-ffmpeg"
+    }
+  ]
+}

@@ -12,8 +12,10 @@ import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 FETCH = os.path.join(HERE, '..', 'kinofetch.py')
-FF = os.environ.get('KINO_FFMPEG', 'ffmpeg')
-FP = os.environ.get('KINO_FFPROBE', 'ffprobe')
+FF, FP = 'ffmpeg', 'ffprobe'   # the system's (with libx264): makes and checks the test media
+# the FFmpeg under test, which the fetcher runs (kn-ffmpeg's minimal build in CI); the system's by default
+FETCH_FF = os.environ.get('KINO_FFMPEG', FF)
+FETCH_FP = os.environ.get('KINO_FFPROBE', FP)
 PORT = 18733
 fails = []
 
@@ -40,7 +42,7 @@ def run(t, name, start_ms=0, speed=25.0, server_port=PORT):
     os.makedirs(d, exist_ok=True)
     with open(os.path.join(d, 'source.json'), 'w') as f:
         json.dump({'url': f'http://127.0.0.1:{server_port}/{name}', 'title': 'Test movie'}, f)
-    env = dict(os.environ, KINO_FFMPEG=FF, KINO_FFPROBE=FP)
+    env = dict(os.environ, KINO_FFMPEG=FETCH_FF, KINO_FFPROBE=FETCH_FP)
     args = [sys.executable, '-I', FETCH, 'fetch', '--cache-dir', t, '--height', '720', '--stream', '40000,15000']
     if start_ms:
         args += ['--start-ms', str(start_ms)]
