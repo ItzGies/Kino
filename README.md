@@ -52,7 +52,7 @@ already on it, and installs the two tools from programs committed by the `prebui
 
 1. In the MGU Store: Sources -> Add source -> `JustAnotherPU/mgu-apps` -> Releases (it has `jap-node22`, the Node.js
    the service runs on; skip if RideTube is installed).
-2. Sources -> Add source -> `ItzGies/kino` -> **Branch** -> `main`.
+2. Sources -> Add source -> `ItzGies/Kino` -> **Branch** -> `main`.
 3. Store -> **Kino** -> Install. It brings `kn-kino-d` and `kn-ffmpeg`. Restart the head unit if the Store asks.
 4. Open Kino. Movies and Series show Cinemeta's catalogs at once. To play anything, add a stream addon: Addons ->
    Add an addon -> scan the QR code with a phone on the car's hotspot -> paste the addon's `.../manifest.json` link.
