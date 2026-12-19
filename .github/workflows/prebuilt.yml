@@ -53,12 +53,22 @@ jobs:
               apt-get update -qq
               DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends \
                 ca-certificates curl xz-utils build-essential nasm pkg-config libssl-dev zlib1g-dev file >/dev/null
+              ln -sf /lib64/ld-linux-x86-64.so.2 /lib/ld-linux-x86-64.so.2   # the car's loader path, here too
               sh native/kn-ffmpeg/build-ffmpeg.sh /tmp/ff "$(nproc)"
               /tmp/ff/ffmpeg -hide_banner -version | head -1
               cp /tmp/ff/* native/kn-ffmpeg/prebuilt/
               chown -R '"$(id -u):$(id -g)"' native/kn-ffmpeg/prebuilt'
           ls -la native/kn-ffmpeg/prebuilt
           objdump -T native/kn-ffmpeg/prebuilt/ffmpeg | grep -o 'GLIBC_[0-9.]*' | sort -uV | tail -1
+
+      - name: Both programs load with the car's loader path
+        run: |
+          for f in native/kn-ffmpeg/prebuilt/ffmpeg native/kn-ffmpeg/prebuilt/ffprobe native/kn-kino-d/prebuilt/ytdec; do
+            readelf -l "$f" | grep -q 'interpreter: /lib/ld-linux-x86-64.so.2]' || { echo "$f: not the car's loader"; readelf -l "$f" | grep interpreter; exit 1; }
+          done
+          # the runner keeps its loader in /lib64: give it the car's path too, so the tests run the same binaries
+          [ -e /lib/ld-linux-x86-64.so.2 ] || sudo ln -s /lib64/ld-linux-x86-64.so.2 /lib/ld-linux-x86-64.so.2
+          native/kn-ffmpeg/prebuilt/ffprobe -hide_banner -version | head -1
 
       - name: Fetcher and daemon tests against the built FFmpeg
         env:

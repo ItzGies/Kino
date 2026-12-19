@@ -11,6 +11,8 @@ set -eu
 FFMPEG_VERSION=6.1.2
 FFMPEG_SHA256=3b624649725ecdc565c903ca6643d41f33bd49239922e45c9b1442c63dca4e38
 out=$(mkdir -p "$1" && cd "$1" && pwd)
+# the MGU has its loader at /lib/ld-linux-x86-64.so.2 and no /lib64 (ytdec and mgu-render link the same way)
+LOADER=${LOADER:-/lib/ld-linux-x86-64.so.2}
 jobs=${2:-$(nproc 2>/dev/null || echo 2)}
 work=$(mktemp -d)
 cd "$work"
@@ -30,7 +32,7 @@ done
   --disable-ffplay --enable-ffmpeg --enable-ffprobe \
   --enable-avdevice --enable-avfilter --enable-swresample \
   --enable-openssl --enable-zlib --pkg-config-flags=--static \
-  --extra-ldflags="-static-libgcc -L$work/static" --extra-libs='-ldl -lpthread' \
+  --extra-ldflags="-static-libgcc -L$work/static -Wl,--dynamic-linker=$LOADER" --extra-libs='-ldl -lpthread' \
   --enable-protocol=file,pipe,http,https,httpproxy,tcp,tls,crypto \
   --enable-demuxer=matroska,mov,mpegts,avi,aac,ac3,eac3,dts,mp3,wav,flac,ogg \
   --enable-muxer=mpegts,adts,null \
@@ -42,10 +44,10 @@ done
   --enable-filter=anullsrc,aresample,aformat,anull,abuffer,abuffersink,buffer,buffersink,null,format,atrim,trim,asetnsamples
 make -j"$jobs"
 strip ffmpeg ffprobe
+readelf -l ffmpeg | grep -q "interpreter: $LOADER]" || { echo "build-ffmpeg.sh: wrong program interpreter" >&2; exit 1; }
 # nothing but glibc may be dynamic
-if ldd ffmpeg | grep -E -v 'linux-vdso|ld-linux|libc\.so|libm\.so|libdl\.so|libpthread\.so|librt\.so' | grep -q '=>'; then
-  ldd ffmpeg >&2; echo "build-ffmpeg.sh: ffmpeg links more than glibc" >&2; exit 1
-fi
+bad=$(readelf -d ffmpeg ffprobe | sed -n 's/.*(NEEDED).*\[\(.*\)\]/\1/p' | grep -v -E '^lib(c|m|dl|pthread|rt)\.so\.[0-9]+$' || true)
+[ -z "$bad" ] || { echo "build-ffmpeg.sh: needs more than glibc: $bad" >&2; exit 1; }
 cp ffmpeg ffprobe "$out/"
 cp COPYING.LGPLv2.1 "$out/COPYING.LGPLv2.1"
 printf 'FFmpeg %s (https://ffmpeg.org), built by native/kn-ffmpeg/build-ffmpeg.sh from the release tarball (sha256 %s)\nwith only LGPL parts; OpenSSL and zlib linked statically. Source: https://ffmpeg.org/releases/ffmpeg-%s.tar.xz\n' \
