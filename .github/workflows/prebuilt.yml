@@ -53,7 +53,7 @@ jobs:
               apt-get update -qq
               DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends \
                 ca-certificates curl xz-utils build-essential nasm pkg-config libssl-dev zlib1g-dev file >/dev/null
-              ln -sf /lib64/ld-linux-x86-64.so.2 /lib/ld-linux-x86-64.so.2   # the car's loader path, here too
+              ln -sf /lib64/ld-linux-x86-64.so.2 /lib/ld-linux-x86-64.so.2   # the loader path of the car, here too
               sh native/kn-ffmpeg/build-ffmpeg.sh /tmp/ff "$(nproc)"
               /tmp/ff/ffmpeg -hide_banner -version | head -1
               cp /tmp/ff/* native/kn-ffmpeg/prebuilt/
