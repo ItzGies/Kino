@@ -479,7 +479,7 @@ def build(app_id, language='en'):
         if app_id == 'dtc_scanner':
             shutil.copy(os.path.join(KIT, 'localization', 'fonts', 'diagnostic-zh-CN.json'),
                         os.path.join(src, 'javascript', 'kit', 'fonts', 'cjk.json'))
-    if app_id == 'jap_ridetube':   # its Language setting offers Chinese and Korean in every build: the UI atlases and the title font
+    if app_id == 'kn_kino':   # its Language setting offers Chinese and Korean in every build: the UI atlases and the title font
         for source, target in (('ridetube-zh-CN.json', 'cjk.json'), ('cjk-titles.json', 'cjk-titles.json'), ('korean.json', 'korean.json')):
             with open(os.path.join(KIT, 'localization', 'fonts', source), encoding='utf-8') as f:
                 atlas = json.load(f)

@@ -8,7 +8,7 @@ set -eu
 self=$(cd "$(dirname "$0")" && pwd)/$(basename "$0")
 cd "$(dirname "$self")/.."
 IMAGE=${NODE8_IMAGE:-node:8-alpine}
-FILES=${NODE8_FILES:-$(ls native/jap-ridetube-d/*.js kit/tools/oapgen/gen.js apps/jap_ridetube/*.js kit/runtime/*.js | grep -v '^native/jap-ridetube-d/thumb\.js$')}
+FILES=${NODE8_FILES:-$(ls native/kn-kino-d/*.js kit/tools/oapgen/gen.js apps/kn_kino/*.js kit/runtime/*.js | grep -v '^native/kn-kino-d/thumb\.js$')}
 NEWER='\.rmSync\(|\.replaceAll\(|\.matchAll\(|\.flatMap\(|\.flat\(|Object\.fromEntries|Promise\.allSettled|globalThis|\(\?<[=!]'
 
 if [ "${1:-}" = --self-test ]; then

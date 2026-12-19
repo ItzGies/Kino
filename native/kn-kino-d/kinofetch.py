@@ -1,0 +1,893 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""kn-kino-d on-car fetcher: one HTTP(S) video file (an MKV or MP4 from a Stremio addon) -> what ytdec and the car's
+MediaPlayer play. The MP4 writer and the window/punch logic come from RideTube's ytfetch.py (GPL-3.0-or-later).
+
+  kinofetch.py fetch <id> <dir> --stream AHEAD_MS,BEHIND_MS [--video-dir D] [--budget N] [--start-ms N] [--video-only]
+                     [--ffmpeg P] [--ffprobe P] [--lang xx]       (ytfetch.py's other options are taken and ignored)
+  kinofetch.py probe <url>        the owner's test: is this file playable on the car? (JSON on stdout)
+  kinofetch.py check              offline self-test (ffmpeg runs, the silent AAC frame can be made)
+
+The source, {url, headers?: {name: value}, title?, lang?}: the first line of stdin with --src-stdin (the daemon's way:
+a debrid link carries a token, so it never touches the disk), else <dir>/source.json (tests, the owner by hand).
+
+One ffmpeg reads the file from --start-ms (ranged HTTP, it reconnects by itself) and writes MPEG-TS to a pipe: the H.264
+video copied as it is (Annex-B), the chosen audio track re-encoded as AAC-LC 48 kHz stereo. This script demuxes it:
+
+- video -> <video dir>/video.h264(.part) + index.bin (MGYI, ytdec's index) exactly as ytfetch.py writes them, paced by
+  the daemon's "pos <ms>" lines (AHEAD_MS past playback at most) and hole-punched BEHIND_MS behind it.
+- audio -> <dir>/audio.raw (raw AAC frames) and, from it, complete MP4 files for the car's player, which only plays
+  whole files (MediaPlayer.playFile). A movie's audio cannot be fetched on its own (it is interleaved with the video),
+  so the audio is handed over in rolls: audio.head.m4a is rewritten (rename: the player keeps its old file) each time
+  playback nears its end, and audio.m4a once the file is fetched to its end. Every file starts at 0 ms: the time before
+  from_ms is silent AAC frames (6 bytes each), so the player's clock is the movie's clock and the daemon's seeks work
+  unchanged. A file covers [0, ms]; real sound from from_ms.
+
+Events (JSON lines on stdout, as ytfetch.py's): meta, stream, video, trim, net, audio_head {ms, from_ms, bytes},
+audio_ready {bytes, ms, from_ms}, done, error {msg} (then exit 1). error "unsupported: ..." = this file cannot play on
+the car (codec, 10-bit, size): the daemon tries the next stream instead of retrying.
+"""
+import argparse
+import array
+import json
+import os
+import re
+import select
+import shutil
+import struct
+import subprocess
+import sys
+import threading
+import time
+from fractions import Fraction
+
+HDR = struct.Struct('<4sHHHHHxxI4s8x')   # MGYI header, 32 bytes (ytdec src/index.h)
+REC = struct.Struct('<IQIB')             # 17 bytes: pts_ms, pos, size, key
+FFMPEG = '/var/opt/kn-ffmpeg/current/bin/ffmpeg'
+FFPROBE = '/var/opt/kn-ffmpeg/current/bin/ffprobe'
+UA = 'Mozilla/5.0 (X11; Linux x86_64) Kino/0.1'
+CA = '/var/opt/mgu-python/current/ssl/cacert.pem'   # mgu-python's CA bundle: ffmpeg checks https certificates with it
+SR, CH, ABR = 48000, 2, '128k'           # the audio the car gets: AAC-LC 48 kHz stereo
+SPF = 1024                               # AAC samples a frame
+HEAD_MS = 30000          # audio.head.m4a first once this much sound past the start is in
+ROLL_LEAD_MS = 90000     # a new roll once playback is this close to the last one's end ...
+ROLL_MIN_MS = 30000      # ... and it would add at least this much
+KEEP_BEHIND_MS = 120000  # a roll keeps this much real sound behind playback (seeks back); before it: silence
+CHUNK_SAMPLES = 256      # MP4 chunk size (stsc), samples
+MAX_W, MAX_H = 1920, 1088
+TRIM_MIN = 1 << 20
+MIN_FREE = 256 << 20
+RAM_FLOOR = 24 << 20
+MEM_FLOOR = 600 << 20
+NET_TRIES = 8
+FALLOC_FL_KEEP_SIZE, FALLOC_FL_PUNCH_HOLE = 1, 2
+
+_out = sys.stdout
+_out_lock = threading.Lock()
+
+
+def emit(**kw):
+    with _out_lock:
+        try:
+            _out.write(json.dumps(kw) + '\n')
+            _out.flush()
+        except OSError:
+            os._exit(1)
+
+
+def fail(msg):
+    emit(ev='error', msg=str(msg)[-500:])
+    os._exit(1)
+
+
+class Unsupported(Exception):
+    pass
+
+
+# ---------------------------------------------------------------- probe: can the car play it?
+def tls_opts():
+    return ['-tls_verify', '1', '-ca_file', CA] if os.path.isfile(CA) else []
+
+
+def ff_headers(headers):
+    h = ''.join(f'{k}: {v}\r\n' for k, v in (headers or {}).items()
+                if re.match(r'^[A-Za-z0-9-]{1,64}$', str(k)) and '\r' not in str(v) and '\n' not in str(v))
+    return ['-headers', h] if h else []
+
+
+def probe(ffprobe, url, headers, timeout=45):
+    cmd = [ffprobe, '-v', 'error', '-print_format', 'json', '-show_format', '-show_streams', '-show_chapters',
+           '-user_agent', UA, '-rw_timeout', '20000000'] + tls_opts() + ff_headers(headers) + [url]
+    try:
+        r = subprocess.run(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=timeout)
+    except subprocess.TimeoutExpired:
+        raise OSError('probe timed out')
+    if r.returncode != 0:
+        msg = redact(r.stderr.decode('utf8', 'replace').strip().splitlines()[-1:] or ['ffprobe failed'], url)[0]
+        if re.search(r'40[134]|410|Invalid data|not found', msg):
+            raise Unsupported('the file did not open: ' + msg)
+        raise OSError('probe: ' + msg)
+    return json.loads(r.stdout.decode('utf8'))
+
+
+def pick(info, lang=None):
+    """(video stream, audio stream, reasons) or raises Unsupported: H.264 8-bit 4:2:0 up to 1080p, and some audio."""
+    vs = [s for s in info.get('streams', []) if s.get('codec_type') == 'video'
+          and not (s.get('disposition') or {}).get('attached_pic')]
+    aus = [s for s in info.get('streams', []) if s.get('codec_type') == 'audio']
+    if not vs:
+        raise Unsupported('no video')
+    v = vs[0]
+    if v.get('codec_name') != 'h264':
+        raise Unsupported(f"video codec {v.get('codec_name')} (the car decodes H.264 only)")
+    if v.get('pix_fmt') not in ('yuv420p', 'yuvj420p') or 'High 10' in str(v.get('profile', '')):
+        raise Unsupported(f"video format {v.get('pix_fmt')} {v.get('profile', '')} (8-bit 4:2:0 only)")
+    if int(v.get('width') or 0) > MAX_W or int(v.get('height') or 0) > MAX_H:
+        raise Unsupported(f"video {v.get('width')}x{v.get('height')} (1080p at most)")
+    if not aus:
+        raise Unsupported('no audio')
+
+    def tag_lang(s):
+        return str((s.get('tags') or {}).get('language', '')).lower()[:2]
+    a = None
+    if lang:
+        a = next((s for s in aus if tag_lang(s) == lang[:2].lower()), None)
+    if a is None:
+        a = next((s for s in aus if (s.get('disposition') or {}).get('default')), aus[0])
+    return v, a
+
+
+def fps_of(v):
+    for k in ('avg_frame_rate', 'r_frame_rate'):
+        try:
+            f = Fraction(v.get(k) or '0/1')
+            if 5 < f < 121:
+                return f.limit_denominator(1001)
+        except (ValueError, ZeroDivisionError):
+            pass
+    return Fraction(24000, 1001)
+
+
+def redact(lines, url):
+    host = re.sub(r'^\w+://([^/]+).*$', r'\1', url or '')
+    out = []
+    for ln in lines:
+        if url:
+            ln = ln.replace(url, '<url>')
+        ln = re.sub(r'https?://\S+', '<url>', ln)
+        if host:
+            ln = ln.replace(host, '<host>')
+        out.append(ln)
+    return out
+
+
+# ---------------------------------------------------------------- window, punch (from ytfetch.py)
+def punch_fn():
+    try:
+        import ctypes
+        libc = ctypes.CDLL(None, use_errno=True)
+        f = libc.fallocate
+        f.argtypes = [ctypes.c_int, ctypes.c_int, ctypes.c_int64, ctypes.c_int64]
+        f.restype = ctypes.c_int
+    except (ImportError, OSError, AttributeError):
+        return None
+
+    def punch(fd, off, n):
+        if f(fd, FALLOC_FL_PUNCH_HOLE | FALLOC_FL_KEEP_SIZE, off, n) != 0:
+            e = ctypes.get_errno()
+            raise OSError(e, os.strerror(e))
+    return punch
+
+
+def can_punch(d, punch):
+    if punch is None:
+        return False
+    p = os.path.join(d, '.punch')
+    try:
+        fd = os.open(p, os.O_RDWR | os.O_CREAT | os.O_TRUNC, 0o600)
+        try:
+            os.write(fd, b'\1' * (256 << 10))
+            os.fsync(fd)
+            before = os.fstat(fd).st_blocks
+            punch(fd, 0, 128 << 10)
+            return os.fstat(fd).st_blocks < before
+        finally:
+            os.close(fd)
+            os.remove(p)
+    except OSError:
+        return False
+
+
+def fs_free(d):
+    try:
+        st = os.statvfs(d)
+        return st.f_bavail * st.f_frsize
+    except OSError:
+        return 0
+
+
+def mem_ok():
+    try:
+        with open('/proc/meminfo') as f:
+            for ln in f:
+                if ln.startswith('MemAvailable:'):
+                    return int(ln.split()[1]) * 1024 >= MEM_FLOOR
+    except (OSError, ValueError):
+        pass
+    return True
+
+
+class Window:
+    """playback position ("pos <ms>" lines on stdin) against what is fetched, both ms"""
+
+    def __init__(self, ahead_ms, behind_ms, play=0):
+        self.ahead, self.behind = ahead_ms, behind_ms
+        self.play, self.fetched = play, play
+        self.gone = False
+        self.waited = 0.0
+        self.cv = threading.Condition()
+
+    def listen(self, f):
+        def run():
+            try:
+                for line in f:
+                    p = line.split()
+                    if len(p) == 2 and p[0] == 'pos' and p[1].isdigit():
+                        with self.cv:
+                            self.play = int(p[1])
+                            self.cv.notify_all()
+            except (OSError, ValueError):
+                pass
+            with self.cv:
+                self.gone = True
+                self.cv.notify_all()
+        threading.Thread(target=run, daemon=True).start()
+
+    def full(self, free_ok):
+        return self.fetched - self.play > self.ahead or not free_ok()
+
+    def wait_room(self, free_ok, tick=None):
+        t0 = time.monotonic()
+        with self.cv:
+            while not self.gone and self.full(free_ok):
+                if tick:
+                    tick()
+                self.cv.wait(1.0)
+        self.waited += time.monotonic() - t0
+        if self.gone:
+            raise OSError('the daemon closed the position feed')
+
+
+class Trimmer:
+    """punches video.h264 up to the last keyframe window.behind before playback"""
+
+    def __init__(self, window, punch):
+        self.window, self.punch = window, punch
+        self.keys, self.done, self.fd = [], 0, None
+
+    def key(self, ms, pos):
+        self.keys.append((ms, pos))
+
+    def poll(self):
+        if self.fd is not None and self.punch:
+            self.after_write(self.fd)
+
+    def after_write(self, fd):
+        self.fd = fd
+        if not self.punch:
+            return
+        cut = self.window.play - self.window.behind
+        i = 0
+        while i + 1 < len(self.keys) and self.keys[i + 1][0] <= cut:
+            i += 1
+        if not self.keys or self.keys[i][0] > cut or self.keys[i][1] - self.done < TRIM_MIN:
+            return
+        ms, pos = self.keys[i]
+        self.punch(fd, self.done, pos - self.done)
+        self.done, self.keys = pos, self.keys[i:]
+        emit(ev='trim', ms=ms, bytes=pos)
+
+
+# ---------------------------------------------------------------- MP4 writing (from ytfetch.py)
+def box(t, *parts):
+    body = b''.join(parts)
+    return struct.pack('>I4s', 8 + len(body), t) + body
+
+
+def full(t, flags, *parts):
+    return box(t, struct.pack('>I', flags), *parts)
+
+
+MATRIX = struct.pack('>9I', 0x10000, 0, 0, 0, 0x10000, 0, 0, 0, 0x40000000)
+
+
+def tags_udta(title=None, artist=None):
+    def text(t, s):
+        return box(t, box(b'data', struct.pack('>II', 1, 0), s.encode('utf8')[:255]))
+    items = (text(b'\xa9nam', title) if title else b'') + (text(b'\xa9ART', artist) if artist else b'')
+    if not items:
+        return b''
+    return box(b'udta', full(b'meta', 0, full(b'hdlr', 0, b'\0' * 4, b'mdirappl', b'\0' * 9), box(b'ilst', items)))
+
+
+def desc(tag, body):
+    n = len(body)
+    return bytes([tag, 0x80 | (n >> 21 & 0x7f), 0x80 | (n >> 14 & 0x7f), 0x80 | (n >> 7 & 0x7f), n & 0x7f]) + body
+
+
+def mp4a_stsd(asc, sr, ch):
+    esd = desc(0x03, struct.pack('>HB', 1, 0) +
+               desc(0x04, struct.pack('>BBBHII', 0x40, 0x15, 0, 0, 0, 0) + desc(0x05, asc)) + desc(0x06, b'\x02'))
+    entry = box(b'mp4a', b'\0' * 6, struct.pack('>H', 1), b'\0' * 8, struct.pack('>HHHH', ch, 16, 0, 0),
+                struct.pack('>I', sr << 16), full(b'esds', 0, esd))
+    return full(b'stsd', 0, struct.pack('>I', 1), entry)
+
+
+def flat_moov(ts, stsd, n, dur, chunks, offsets, sizes, udta=b''):
+    """moov of one audio track: n samples of `dur` each, in chunks [(count)], at offsets"""
+    stsc = []
+    for i, k in enumerate(chunks):
+        if not stsc or stsc[-1][1] != k:
+            stsc.append((i + 1, k))
+    total = n * dur
+    stbl = box(b'stbl', stsd,
+               full(b'stts', 0, struct.pack('>III', 1, n, dur)),
+               full(b'stsc', 0, struct.pack('>I', len(stsc)), *(struct.pack('>III', c, k, 1) for c, k in stsc)),
+               full(b'stsz', 0, struct.pack('>II', 0, n), sizes),
+               full(b'stco', 0, struct.pack('>I', len(offsets)), struct.pack(f'>{len(offsets)}I', *offsets)))
+    minf = box(b'minf', full(b'smhd', 0, b'\0' * 4),
+               box(b'dinf', full(b'dref', 0, struct.pack('>I', 1), full(b'url ', 1))), stbl)
+    mdia = box(b'mdia', full(b'mdhd', 0, struct.pack('>IIIIHH', 0, 0, ts, total, 0x55c4, 0)),
+               full(b'hdlr', 0, b'\0' * 4, b'soun', b'\0' * 12, b'SoundHandler\0'), minf)
+    tkhd = full(b'tkhd', 3, struct.pack('>IIIII', 0, 0, 1, 0, total), b'\0' * 8,
+                struct.pack('>HHHH', 0, 0, 0x0100, 0), MATRIX, b'\0' * 8)
+    mvhd = full(b'mvhd', 0, struct.pack('>IIIIIH', 0, 0, ts, total, 0x10000, 0x0100), b'\0' * 10,
+                MATRIX, b'\0' * 24, struct.pack('>I', 2))
+    return box(b'moov', mvhd, box(b'trak', tkhd, mdia), udta)
+
+
+# ---------------------------------------------------------------- audio: raw AAC frames -> rolling MP4 files
+def silent_frame(ffmpeg, cache):
+    """one raw AAC-LC frame of silence at SR/CH/ABR from this ffmpeg (kept in cache)"""
+    p = os.path.join(cache, f'silence-{SR}-{CH}-{ABR}.aac')
+    try:
+        with open(p, 'rb') as f:
+            b = f.read()
+        if 2 <= len(b) <= 64:
+            return b
+    except OSError:
+        pass
+    r = subprocess.run([ffmpeg, '-v', 'error', '-nostdin', '-f', 'lavfi', '-i', f'anullsrc=r={SR}:cl=stereo', '-t', '2',
+                        '-c:a', 'aac', '-b:a', ABR, '-f', 'adts', '-'], stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                       timeout=30)
+    frames = [f for f, _ in adts_frames(r.stdout)]
+    if len(frames) < 20:
+        raise OSError('ffmpeg made no silent AAC')
+    b = frames[len(frames) // 2]
+    try:
+        os.makedirs(cache, exist_ok=True)
+        with open(p + '.tmp', 'wb') as f:
+            f.write(b)
+        os.replace(p + '.tmp', p)
+    except OSError:
+        pass
+    return b
+
+
+def adts_frames(b):
+    """[(raw frame, (profile, sr index, channels))] from ADTS bytes (whole frames only)"""
+    out, i = [], 0
+    while i + 7 <= len(b):
+        if b[i] != 0xff or (b[i + 1] & 0xf6) != 0xf0:
+            i += 1
+            continue
+        n = ((b[i + 3] & 3) << 11) | (b[i + 4] << 3) | (b[i + 5] >> 5)
+        hl = 7 if b[i + 1] & 1 else 9
+        if n < hl or i + n > len(b):
+            break
+        cfg = ((b[i + 2] >> 6) & 3, (b[i + 2] >> 2) & 15, ((b[i + 2] & 1) << 2) | (b[i + 3] >> 6))
+        out.append((bytes(b[i + hl:i + n]), cfg))
+        i += n
+    return out
+
+
+class AudioRoll:
+    """the audio fetched so far (audio.raw + sizes) and the MP4 files made from it"""
+
+    def __init__(self, d, silence, title):
+        self.d, self.silence, self.title = d, silence, title
+        self.raw = open(os.path.join(d, 'audio.raw'), 'wb+')
+        self.sizes = array.array('I')
+        self.offs = array.array('Q')
+        self.pos = 0
+        self.start_ms = None      # pts of the first frame
+        self.asc = None
+        self.head_ms = 0          # the last roll's end
+        self.rolls = 0
+
+    def end_ms(self):
+        return 0 if self.start_ms is None else self.start_ms + len(self.sizes) * SPF * 1000 // SR
+
+    def add(self, pts_ms, frames):
+        for raw, cfg in frames:
+            if self.asc is None:
+                prof, sri, ch = cfg
+                self.asc = struct.pack('>H', ((prof + 1) << 11) | (sri << 7) | (ch << 3))
+                self.start_ms = pts_ms
+            elif pts_ms is not None and pts_ms + 5 < self.end_ms():
+                pts_ms += SPF * 1000 / SR   # a restarted ffmpeg's overlap: already have it
+                continue
+            self.raw.write(raw)
+            self.offs.append(self.pos)
+            self.sizes.append(len(raw))
+            self.pos += len(raw)
+            if pts_ms is not None:
+                pts_ms += SPF * 1000 / SR
+
+    def write(self, name, play_ms, final=False):
+        """<dir>/<name>: silence up to from_ms, then the real frames to the end; returns (bytes, ms, from_ms)"""
+        self.raw.flush()
+        keep_from = max(self.start_ms, play_ms - KEEP_BEHIND_MS)
+        first = max(0, min(len(self.sizes) - 1, (keep_from - self.start_ms) * SR // (SPF * 1000)))
+        from_ms = self.start_ms + first * SPF * 1000 // SR
+        n_sil = from_ms * SR // (SPF * 1000)
+        n_real = len(self.sizes) - first
+        n = n_sil + n_real
+        sizes = array.array('I', [len(self.silence)]) * n_sil + self.sizes[first:]
+        if sys.byteorder == 'little':
+            sizes.byteswap()
+        chunks = [CHUNK_SAMPLES] * (n // CHUNK_SAMPLES) + ([n % CHUNK_SAMPLES] if n % CHUNK_SAMPLES else [])
+        stsd = mp4a_stsd(self.asc, SR, CH)
+        udta = tags_udta(self.title, 'Kino')
+        ftyp = box(b'ftyp', b'M4A ', struct.pack('>I', 0x200), b'M4A isomiso2')
+        head = len(ftyp) + len(flat_moov(SR, stsd, n, SPF, chunks, [0] * len(chunks), sizes.tobytes(), udta)) + 8
+        lens = [len(self.silence)] * n_sil
+        offsets, o, i = [], head, 0
+        for k in chunks:
+            offsets.append(o)
+            j = i + k
+            if j <= n_sil:
+                o += k * len(self.silence)
+            elif i >= n_sil:
+                a, b = first + i - n_sil, first + j - n_sil
+                o += self.offs[b - 1] + self.sizes[b - 1] - self.offs[a]
+            else:
+                b = first + j - n_sil
+                o += (n_sil - i) * len(self.silence) + self.offs[b - 1] + self.sizes[b - 1] - self.offs[first]
+            i = j
+        del lens
+        mdat_len = o - head
+        moov = flat_moov(SR, stsd, n, SPF, chunks, offsets, sizes.tobytes(), udta)
+        tmp = os.path.join(self.d, name + '.tmp')
+        with open(tmp, 'wb') as g:
+            g.write(ftyp + moov + struct.pack('>I4s', mdat_len + 8, b'mdat'))
+            left = n_sil
+            blk = self.silence * 4096
+            while left > 0:
+                k = min(left, 4096)
+                g.write(blk if k == 4096 else self.silence * k)
+                left -= k
+            a = self.offs[first]
+            self.raw.seek(a)
+            left = self.pos - a
+            while left > 0:
+                b = self.raw.read(min(left, 1 << 20))
+                if not b:
+                    raise OSError('audio.raw short')
+                g.write(b)
+                left -= len(b)
+            self.raw.seek(0, 2)
+        os.chmod(tmp, 0o644)   # the car's media engine (its own uid) opens it
+        os.replace(tmp, os.path.join(self.d, name))
+        self.head_ms = self.end_ms()
+        self.rolls += 1
+        return os.path.getsize(os.path.join(self.d, name)), self.head_ms, from_ms
+
+
+# ---------------------------------------------------------------- MPEG-TS demux
+class PES:
+    __slots__ = ('buf', 'rai')
+
+    def __init__(self):
+        self.buf, self.rai = bytearray(), False
+
+
+def pes_pts(b):
+    """(pts in 90 kHz or None, payload offset) of a PES packet"""
+    if len(b) < 9 or b[0] != 0 or b[1] != 0 or b[2] != 1:
+        return None, None
+    flags, hl = b[7], b[8]
+    pts = None
+    if flags & 0x80 and len(b) >= 14:
+        p = b[9:14]
+        pts = ((p[0] >> 1) & 7) << 30 | p[1] << 22 | (p[2] >> 1) << 15 | p[3] << 7 | p[4] >> 1
+        if pts >= 1 << 32:
+            pts -= 1 << 33   # -copyts keeps the encoder's priming below 0: it wraps in the 33-bit field
+    return pts, 9 + hl
+
+
+def nal_types(b):
+    t, i, n = set(), 0, len(b)
+    while True:
+        i = b.find(b'\x00\x00\x01', i)
+        if i < 0 or i + 3 >= n:
+            return t
+        t.add(b[i + 3] & 0x1f)
+        i += 3
+
+
+class TSDemux:
+    def __init__(self, on_video, on_audio):
+        self.on_video, self.on_audio = on_video, on_audio
+        self.pmt = None
+        self.vpid = self.apid = None
+        self.pes = {}
+        self.rest = b''
+
+    def feed(self, data):
+        data = self.rest + data
+        n = len(data) // 188 * 188
+        self.rest = data[n:]
+        mv = memoryview(data)
+        for i in range(0, n, 188):
+            self.packet(mv[i:i + 188])
+
+    def flush(self):
+        for pid in list(self.pes):
+            self.done(pid)
+
+    def packet(self, p):
+        if p[0] != 0x47:
+            raise ValueError('ts: lost sync')
+        pusi = p[1] & 0x40
+        pid = ((p[1] & 0x1f) << 8) | p[2]
+        afc = (p[3] >> 4) & 3
+        i, rai = 4, False
+        if afc & 2:
+            al = p[4]
+            if al and p[5] & 0x40:
+                rai = True
+            i = 5 + al
+        if not afc & 1 or i >= 188:
+            return
+        pay = p[i:]
+        if pid == 0:
+            if pusi:
+                t = bytes(pay[1 + pay[0]:])
+                # PAT: the first program's PMT pid
+                if len(t) >= 12:
+                    self.pmt = ((t[10] & 0x1f) << 8) | t[11]
+            return
+        if pid == self.pmt:
+            if pusi:
+                self.parse_pmt(bytes(pay[1 + pay[0]:]))
+            return
+        if pid not in (self.vpid, self.apid):
+            return
+        if pusi:
+            self.done(pid)
+            st = self.pes[pid] = PES()
+            st.rai = rai
+        st = self.pes.get(pid)
+        if st is not None:
+            st.buf += pay
+
+    def parse_pmt(self, t):
+        if len(t) < 12:
+            return
+        sl = ((t[1] & 0x0f) << 8) | t[2]
+        pil = ((t[10] & 0x0f) << 8) | t[11]
+        i, end = 12 + pil, 3 + sl - 4
+        while i + 5 <= end:
+            st, pid, il = t[i], ((t[i + 1] & 0x1f) << 8) | t[i + 2], ((t[i + 3] & 0x0f) << 8) | t[i + 4]
+            if st == 0x1b and self.vpid is None:
+                self.vpid = pid
+            elif st == 0x0f and self.apid is None:
+                self.apid = pid
+            i += 5 + il
+
+    def done(self, pid):
+        st = self.pes.pop(pid, None)
+        if st is None or not st.buf:
+            return
+        pts, at = pes_pts(st.buf)
+        if at is None:
+            return
+        body = bytes(st.buf[at:])
+        if pid == self.vpid:
+            self.on_video(pts, body, st.rai)
+        else:
+            self.on_audio(pts, body)
+
+
+# ---------------------------------------------------------------- fetch
+def ffmpeg_cmd(ffmpeg, url, headers, start_ms, vidx, aidx, audio):
+    c = [ffmpeg, '-nostdin', '-hide_banner', '-loglevel', 'error', '-user_agent', UA,
+         '-reconnect', '1', '-reconnect_streamed', '1', '-reconnect_on_network_error', '1', '-reconnect_delay_max', '15',
+         '-rw_timeout', '30000000'] + tls_opts() + ff_headers(headers)
+    if start_ms > 0:
+        c += ['-ss', f'{start_ms / 1000:.3f}']
+    c += ['-copyts', '-i', url, '-map', f'0:{vidx}', '-c:v', 'copy', '-bsf:v', 'h264_mp4toannexb']
+    if audio:
+        c += ['-map', f'0:{aidx}', '-c:a', 'aac', '-b:a', ABR, '-ac', str(CH), '-ar', str(SR)]
+    c += ['-max_muxing_queue_size', '4096', '-avoid_negative_ts', 'disabled', '-f', 'mpegts',
+          '-mpegts_copyts', '1', '-muxdelay', '0', '-muxpreload', '0', 'pipe:1']
+    return c
+
+
+def plan_store(a, d, bitrate):
+    """(video dir, 'ram'|'flash', punch fn, why)"""
+    punch = punch_fn()
+    ahead, behind = a.stream
+    need = int((ahead + behind) / 1000 * bitrate / 8 * 1.15) if bitrate else 0
+    why = None
+    if a.video_dir:
+        budget = a.budget or fs_free(a.video_dir)
+        if not need:
+            why = 'bitrate unknown'
+        elif need > budget:
+            why = f'needs {need >> 20} MiB, RAM budget {budget >> 20} MiB'
+        elif fs_free(a.video_dir) < need + RAM_FLOOR:
+            why = 'tmpfs short'
+        elif not mem_ok():
+            why = 'MemAvailable low'
+        elif not can_punch(a.video_dir, punch):
+            why = 'no hole punching in RAM'
+        else:
+            return a.video_dir, 'ram', punch, None
+    win = os.path.join(d, 'win')
+    os.makedirs(win, exist_ok=True)
+    return win, 'flash', punch if can_punch(win, punch) else None, why
+
+
+def fetch(a):
+    d = a.dir
+    try:
+        if a.src_stdin:   # the daemon's way: the link never touches the disk (debrid links carry tokens)
+            src = json.loads(sys.stdin.readline() or '{}')
+        else:
+            with open(os.path.join(d, 'source.json')) as f:
+                src = json.load(f)
+        url = src['url']
+        if not re.match(r'^https?://', url):
+            raise ValueError('not http(s)')
+    except (OSError, ValueError, KeyError, TypeError) as e:
+        fail(f'source: {e}')
+    headers = src.get('headers') if isinstance(src.get('headers'), dict) else {}
+    lang = src.get('lang') or a.lang
+    title = str(src.get('title') or '')[:200]
+    w = Window(*(a.stream or (360000, 45000)), play=a.start_ms)
+    w.listen(sys.stdin)
+    try:
+        info = None
+        for k in range(3):
+            try:
+                info = probe(a.ffprobe, url, headers)
+                break
+            except OSError as e:
+                if k == 2:
+                    raise
+                emit(ev='net', ok=False, msg=str(e)[-200:])
+                time.sleep(2 + 3 * k)
+        v, au = pick(info, lang)
+    except Unsupported as e:
+        fail(f'unsupported: {e}')
+    except (OSError, ValueError) as e:
+        fail(f'net: {e}')
+    fmt = info.get('format') or {}
+    dur = float(fmt.get('duration') or v.get('duration') or 0)
+    base_ms = max(0, int(float(fmt.get('start_time') or 0) * 1000))
+    chapters = [{'start_s': round(float(c.get('start_time', 0)), 3), 'title': str((c.get('tags') or {}).get('title', ''))[:80]}
+                for c in (info.get('chapters') or [])][:100]
+    emit(ev='meta', title=title, duration_s=round(dur), chapters=chapters)
+    bitrate = int(fmt.get('bit_rate') or 0) or (int(fmt.get('size') or 0) * 8 / dur if dur else 0)
+    vdir, stored, punch, why = plan_store(a, d, bitrate)
+    fps = fps_of(v)
+    W_, H_ = int(v.get('width') or 0), int(v.get('height') or 0)
+
+    roll = None
+    if not a.video_only:
+        try:
+            roll = AudioRoll(d, silent_frame(a.ffmpeg, os.path.join(a.cache_dir or d, 'kino')), title)
+        except (OSError, subprocess.SubprocessError) as e:
+            fail(f'audio: {e}')
+
+    vfd = os.open(os.path.join(vdir, 'video.h264.part'), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o644)
+    ifd = os.open(os.path.join(vdir, 'index.bin'), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o644)
+    os.write(ifd, HDR.pack(b'MGYI', 1, W_, H_, fps.numerator, fps.denominator, 0, bytes(4)))
+    trim = Trimmer(w, punch)
+    st = {'pos': 0, 'count': 0, 'last_pts': -1, 'max_ms': 0, 'started': False, 'said': 0.0, 'from_ms': None}
+
+    def to_ms(pts):
+        return max(0, round(pts / 90) - base_ms)
+
+    def say_video(force=False):
+        now = time.monotonic()
+        if force or now - st['said'] >= 0.5:
+            st['said'] = now
+            emit(ev='video', ms=st['max_ms'], frames=st['count'], bytes=st['pos'], waited=round(w.waited),
+                 pct=min(100, round(st['max_ms'] * 100 / (dur * 1000))) if dur else 0)
+
+    def on_video(pts, au, rai):
+        if pts is None:
+            return
+        if pts <= st['last_pts']:
+            return   # a restarted ffmpeg's overlap (the same bytes: ytdec already has them)
+        types = nal_types(au)
+        key = 5 in types or (rai and 7 in types)
+        if not st['started']:
+            if not key:
+                return
+            st['started'] = True
+            st['from_ms'] = to_ms(pts)
+            emit(ev='stream', ahead_ms=w.ahead, behind_ms=w.behind, need=0, video_bytes=int(fmt.get('size') or 0),
+                 from_ms=st['from_ms'], fragment=0, fragments=1, dir=vdir, stored=stored, codec='h264',
+                 **({'why': why} if why else {}))
+        st['last_pts'] = pts
+        ms = to_ms(pts)
+        os.write(vfd, au)
+        os.write(ifd, REC.pack(ms, st['pos'], len(au), 1 if key else 0))
+        if key:
+            trim.key(ms, st['pos'])
+        st['pos'] += len(au)
+        st['count'] += 1
+        os.pwrite(ifd, struct.pack('<I', st['count']), 16)
+        if ms > st['max_ms']:
+            st['max_ms'] = ms
+            w.fetched = ms
+        trim.after_write(vfd)
+        say_video()
+
+    def maybe_roll(final=False):
+        if roll is None or roll.start_ms is None:
+            return
+        end = roll.end_ms()
+        if final:
+            n, ms, frm = roll.write('audio.m4a', w.play)
+            emit(ev='audio_ready', bytes=n, ms=ms, from_ms=frm)
+            return
+        if roll.rolls == 0:
+            if end >= roll.start_ms + HEAD_MS or (dur and end >= dur * 1000 - 1000):
+                n, ms, frm = roll.write('audio.head.m4a', w.play)
+                emit(ev='audio_head', ms=ms, bytes=n, from_ms=frm)
+            return
+        if w.play >= roll.head_ms - ROLL_LEAD_MS and end >= max(roll.head_ms, w.play) + ROLL_MIN_MS:
+            n, ms, frm = roll.write('audio.head.m4a', w.play)
+            emit(ev='audio_head', ms=ms, bytes=n, from_ms=frm)
+
+    def on_audio(pts, body):
+        if roll is None:
+            return
+        fr = adts_frames(body)
+        if pts is not None and pts < 0:   # the AAC encoder's priming, before 0
+            fr = fr[min(len(fr), -pts * SR // (90000 * SPF)):]
+        if fr:
+            roll.add(to_ms(max(0, pts)) if pts is not None else None, fr)
+            maybe_roll()
+
+    def free_ok():
+        if stored == 'ram':
+            return fs_free(vdir) >= RAM_FLOOR and mem_ok()
+        return fs_free(vdir) >= MIN_FREE
+
+    def tick():
+        trim.poll()
+        maybe_roll()
+
+    tries, at_ms = 0, a.start_ms
+    try:
+        while True:
+            demux = TSDemux(on_video, on_audio)
+            cmd = ffmpeg_cmd(a.ffmpeg, url, headers, at_ms, v['index'], au['index'], roll is not None)
+            p = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+            errs = []
+            threading.Thread(target=lambda: errs.extend(redact(p.stderr.read().decode('utf8', 'replace').splitlines(), url)[-5:]),
+                             daemon=True).start()
+            got = 0
+            fd = p.stdout.fileno()
+            try:
+                while True:
+                    if st['started'] and w.full(free_ok):
+                        say_video(True)
+                        w.wait_room(free_ok, tick)
+                    r, _, _ = select.select([fd], [], [], 1.0)
+                    if not r:
+                        tick()
+                        continue
+                    b = os.read(fd, 188 * 512)
+                    if not b:
+                        break
+                    got += len(b)
+                    demux.feed(b)
+            finally:
+                if p.poll() is None:
+                    p.kill()
+                code = p.wait()
+            demux.flush()
+            if code == 0 and st['started']:
+                break
+            msg = '; '.join(errs)[-300:] or f'ffmpeg exit {code}'
+            if not st['started'] and re.search(r'Invalid data|codec|not supported|Unsupported', msg):
+                fail(f'unsupported: {msg}')
+            tries = tries + 1 if got == 0 else 1
+            if tries > NET_TRIES:
+                fail(f'net: {msg}')
+            emit(ev='net', ok=False, msg=msg)
+            time.sleep(min(15, 2 ** tries))
+            # on from the last frame written (its keyframe before is fetched again; the overlap is skipped)
+            at_ms = max(a.start_ms, st['max_ms'] - 2000) if st['started'] else a.start_ms
+            emit(ev='net', ok=True, tries=tries)
+    except OSError as e:
+        fail(f'net: {e}')
+    finally:
+        os.close(vfd)
+        os.close(ifd)
+    if not st['count']:
+        fail('video: no frames')
+    os.replace(os.path.join(vdir, 'video.h264.part'), os.path.join(vdir, 'video.h264'))
+    say_video(True)
+    emit(ev='video', ms=st['max_ms'], frames=st['count'], bytes=st['pos'], waited=round(w.waited), pct=100)
+    if roll is not None:
+        if roll.start_ms is None:
+            fail('audio: no frames')
+        try:
+            maybe_roll(final=True)
+        except OSError as e:
+            fail(f'audio: {e}')
+    emit(ev='done')
+    return 0
+
+
+def probe_cmd(a):
+    try:
+        info = probe(a.ffprobe, a.id, {})
+        v, au = pick(info)
+        print(json.dumps({'ok': True, 'video': f"{v.get('codec_name')} {v.get('width')}x{v.get('height')} {v.get('pix_fmt')}",
+                          'audio': f"{au.get('codec_name')} {au.get('channels')}ch {(au.get('tags') or {}).get('language', '')}",
+                          'duration_s': round(float((info.get('format') or {}).get('duration') or 0))}))
+        return 0
+    except Unsupported as e:
+        print(json.dumps({'ok': False, 'why': str(e)}))
+        return 1
+
+
+def check_cmd(a):
+    import tempfile
+    with tempfile.TemporaryDirectory() as t:
+        b = silent_frame(a.ffmpeg, t)
+        print(json.dumps({'ok': True, 'silent_frame_bytes': len(b), 'punch': can_punch(t, punch_fn())}))
+    return 0
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser()
+    ap.add_argument('cmd', choices=('fetch', 'probe', 'check'))
+    ap.add_argument('id', nargs='?')
+    ap.add_argument('dir', nargs='?')
+    ap.add_argument('--cache-dir')
+    ap.add_argument('--stream', type=lambda s: tuple(int(x) for x in s.split(',')), metavar='AHEAD_MS,BEHIND_MS')
+    ap.add_argument('--video-dir')
+    ap.add_argument('--budget', type=int, default=0)
+    ap.add_argument('--start-ms', type=int, default=0)
+    ap.add_argument('--video-only', action='store_true')
+    ap.add_argument('--ffmpeg', default=os.environ.get('KINO_FFMPEG', FFMPEG))
+    ap.add_argument('--ffprobe', default=os.environ.get('KINO_FFPROBE', FFPROBE))
+    ap.add_argument('--lang')
+    ap.add_argument('--src-stdin', action='store_true', help='fetch: the source JSON is the first line of stdin')
+    # ytfetch.py's, which the daemon may pass: taken, unused
+    for o in ('--height', '--info', '--pyz', '--subs', '--lease', '--node', '--uid'):
+        ap.add_argument(o)
+    for o in ('--avc1', '--no-cert-time', '--json'):
+        ap.add_argument(o, action='store_true')
+    a = ap.parse_args(argv)
+    if a.cmd == 'probe':
+        return probe_cmd(a)
+    if a.cmd == 'check':
+        return check_cmd(a)
+    if not a.id or not a.dir:
+        fail('fetch needs <id> <dir>')
+    return fetch(a)
+
+
+if __name__ == '__main__':
+    sys.exit(main())

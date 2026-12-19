@@ -1,0 +1,624 @@
+'use strict';
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Kino: the Stremio side of kn-kino-d. Installed onto ytd.js's Daemon (the playback engine RideTube built: BMW
+// MediaPlayer audio, ytdec video, the window in RAM) by install(). It answers the app's browse commands from Stremio
+// addons, in the shapes RideTube's app already draws:
+//   feed home   movie catalogs as shelves         feed subs   series catalogs as shelves
+//   feed wl     Library: what was played here     playlists   the series played here; playlist <id>: its episodes
+//   search q    every addon catalog that searches related <id>: the episodes after this one (Up next)
+//   thumb <id>  the item's 16:9 picture (background, episode still, or the poster on a dark band)
+// Every movie, series and episode gets an 11-character key (ids stay YouTube-shaped, so the app, the cache folders and
+// positions.json need no change); state/kino-keys.json maps the key to the Stremio id.
+// play <key>: the stream addons are asked, the http(s) streams ranked for the car (H.264 up to the quality's height;
+// HEVC, 4K, HDR, 10-bit and remuxes left out), and kinofetch.py gets the best one on its stdin (never on disk or in a
+// log: debrid links carry tokens). A file the car cannot decode ("unsupported:") moves on to the next stream.
+// Node 8: no ?. / ?? / catch without binding / object spread.
+const fs = require('fs');
+const path = require('path');
+const crypto = require('crypto');
+
+const CINEMETA = 'https://v3-cinemeta.strem.io/manifest.json';
+const OPENSUBS = 'https://opensubtitles-v3.strem.io/manifest.json';
+const DEFAULT_ADDONS = [CINEMETA, OPENSUBS];
+const ADDONS_MAX = 24, KEYS_MAX = 5000, SHELVES = 8, SHELF_ITEMS = 20, RESULTS_MAX = 60, CANDS = 8;
+const MANIFEST_MS = 86400000, STREAMS_MS = 600000, META_MS = 3600000, CATALOG_MS = 900000;
+const REQ_MS = 12000;
+const KEY_RE = /^[A-Za-z0-9_-]{11}$/;
+// what the car cannot decode or should not fetch on a phone's data (the title, name and filename are looked at)
+const BAD_RE = /\b(hevc|[xh]\.?265|av1|vp9|10.?bit|hi10p?|hdr(?:10)?\+?|dolby.?vision|dovi|dv|2160p|4k|uhd|remux|3d|h?sbs|iso)\b/i;
+const LANG3 = { en: 'eng', fr: 'fre', nl: 'dut', de: 'ger', es: 'spa', it: 'ita', pt: 'por', ru: 'rus', zh: 'chi', ko: 'kor',
+    pl: 'pol', ro: 'rum', sv: 'swe', da: 'dan', fi: 'fin', nb: 'nor', cs: 'cze', hu: 'hun', tr: 'tur', el: 'gre', ar: 'ara',
+    he: 'heb', ja: 'jpn', uk: 'ukr', bg: 'bul', hr: 'hrv', sk: 'slo', sl: 'slv', th: 'tha', vi: 'vie', id: 'ind' };
+const KINO_CAPS = ['related', 'remote', 'proxy', 'loop', 'subs', 'subs_toggle', 'kino'];
+
+function key(s) {
+    return crypto.createHash('sha1').update(String(s)).digest('base64').replace(/\+/g, '-').replace(/\//g, '_').slice(0, 11);
+}
+function baseOf(u) { return String(u).replace(/\/manifest\.json(\?.*)?$/, ''); }
+function okUrl(u) { return typeof u === 'string' && /^https:\/\/[^\s/]+\/\S*manifest\.json(\?\S*)?$/.test(u) && u.length < 2048; }
+function str(x, n) { return typeof x === 'string' ? x.replace(/[\u0000-\u001f]+/g, ' ').trim().slice(0, n || 200) : ''; }
+function runtimeS(r) {
+    const m = /(\d+)\s*h(?:ours?)?\s*(\d+)?|(\d+)\s*m/i.exec(String(r || ''));
+    if (!m) return null;
+    return m[3] ? Number(m[3]) * 60 : Number(m[1]) * 3600 + (Number(m[2]) || 0) * 60;
+}
+// a resource the manifest offers for this type and id
+function offers(m, name, type, id) {
+    if (!m || !Array.isArray(m.resources)) return false;
+    for (const r of m.resources) {
+        const rn = typeof r === 'string' ? r : r && r.name;
+        if (rn !== name) continue;
+        const types = (r && Array.isArray(r.types)) ? r.types : m.types;
+        const pfx = (r && Array.isArray(r.idPrefixes)) ? r.idPrefixes : m.idPrefixes;
+        if (Array.isArray(types) && types.indexOf(type) < 0) continue;
+        if (id && Array.isArray(pfx) && pfx.length && !pfx.some((p) => String(id).indexOf(p) === 0)) continue;
+        return true;
+    }
+    return false;
+}
+function img(meta) {
+    if (meta.background && /^https:\/\//.test(meta.background)) return meta.background;
+    if (/^tt\d+$/.test(meta.id)) return 'https://images.metahub.space/background/medium/' + meta.id + '/img';
+    return /^https:\/\//.test(meta.poster || '') ? meta.poster : null;
+}
+// SRT or WebVTT -> [[start_ms, end_ms, text]]
+function parseSubs(t) {
+    const out = [], re = /(\d{1,2}):(\d\d):(\d\d)[,.](\d{3})\s*-->\s*(\d{1,2}):(\d\d):(\d\d)[,.](\d{3})[^\n]*\n([\s\S]*?)(?:\r?\n\r?\n|$)/g;
+    const ms = (h, m, s, f) => ((Number(h) * 60 + Number(m)) * 60 + Number(s)) * 1000 + Number(f);
+    let m;
+    t = String(t).replace(/\r/g, '');
+    while ((m = re.exec(t)) && out.length < 5000) {
+        const text = m[9].replace(/<[^>]+>/g, '').replace(/\{\\[^}]*\}/g, '').trim();
+        if (text) out.push([ms(m[1], m[2], m[3], m[4]), ms(m[5], m[6], m[7], m[8]), text.slice(0, 300)]);
+    }
+    return out;
+}
+// how well a stream suits the car; null: not at all
+function score(s, height, order) {
+    if (!s || typeof s.url !== 'string' || !/^https?:\/\//.test(s.url)) return null;   // torrents (infoHash), YouTube, external
+    const bh = s.behaviorHints || {};
+    const text = [s.name, s.title, s.description, bh.filename].filter((x) => typeof x === 'string').join(' ');
+    if (BAD_RE.test(text)) return null;
+    const r = /\b(2160|1440|1080|720|576|480|360)p\b/i.exec(text), res = r ? Number(r[1]) : 0;
+    let sc = 0;
+    if (res) sc += res <= height ? 100 - (height - res) / 20 : 40 - (res - height) / 20;   // the quality's height, or just under it
+    else sc += 50;
+    if (/\b(x\.?264|h\.?264|avc)\b/i.test(text)) sc += 15;
+    if (/\b(web-?dl|webrip|bluray|brrip)\b/i.test(text)) sc += 5;
+    if (/\b(cam|ts|telesync|hdcam|screener)\b/i.test(text)) sc -= 60;
+    const gb = Number(bh.videoSize) > 0 ? Number(bh.videoSize) / 1e9 : (function () {
+        const m = /([\d.]+)\s*(GB|MB)\b/i.exec(text);
+        return m ? Number(m[1]) / (/mb/i.test(m[2]) ? 1000 : 1) : 0;
+    })();
+    if (gb > 6) sc -= (gb - 6) * 6;                 // a smaller file at the same height: less data, less flash
+    return sc - order * 2;                          // the addons' order (the user's) breaks ties
+}
+
+function Kino(d) {
+    this.d = d;
+    this.log = d.log;
+    this.dir = d.opts.stateDir;
+    this.addonsFile = path.join(this.dir, 'kino-addons.json');
+    this.keysFile = path.join(this.dir, 'kino-keys.json');
+    this.addons = this.read(this.addonsFile, null);
+    if (!Array.isArray(this.addons)) this.addons = DEFAULT_ADDONS.map((u) => ({ url: u }));
+    this.keys = this.read(this.keysFile, {});
+    if (!this.keys || typeof this.keys !== 'object') this.keys = {};
+    this.cache = {};      // url -> {t, j}
+    this.episodes = {};   // series key -> [episode keys], in order (Up next)
+    this.saveTimer = null;
+}
+Kino.prototype.read = function (f, dflt) {
+    try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch (e) { return dflt; }
+};
+Kino.prototype.write = function (f, v) {
+    try {
+        fs.writeFileSync(f + '.tmp', JSON.stringify(v), { mode: 0o600 });
+        fs.renameSync(f + '.tmp', f);
+    } catch (e) { this.log('kino: ' + path.basename(f) + ': ' + e.message); }
+};
+Kino.prototype.saveKeys = function () {
+    if (this.saveTimer) return;
+    this.saveTimer = setTimeout(() => {
+        this.saveTimer = null;
+        const ks = Object.keys(this.keys);
+        if (ks.length > KEYS_MAX) ks.sort((a, b) => (this.keys[a].at || 0) - (this.keys[b].at || 0)).slice(0, ks.length - KEYS_MAX).forEach((k) => { delete this.keys[k]; });
+        this.write(this.keysFile, this.keys);
+    }, 2000);
+    if (this.saveTimer.unref) this.saveTimer.unref();
+};
+Kino.prototype.put = function (k, v) {
+    const old = this.keys[k] || {};
+    this.keys[k] = Object.assign(old, v, { at: Date.now() });
+    this.saveKeys();
+    return k;
+};
+// GET url as JSON (the fetch uid's helper: the uplink's DNS, the Store's proxy), kept keepMs
+Kino.prototype.get = async function (url, keepMs) {
+    const c = this.cache[url];
+    if (keepMs && c && Date.now() - c.t < keepMs) return c.j;
+    const r = await this.d.opts.ytRequest('GET', url, { Accept: 'application/json' }, null, REQ_MS);
+    if (r.status !== 200) throw new Error('http ' + r.status);
+    const j = JSON.parse(r.body);
+    if (keepMs) {
+        this.cache[url] = { t: Date.now(), j: j };
+        const us = Object.keys(this.cache);
+        if (us.length > 300) us.slice(0, 100).forEach((u) => { delete this.cache[u]; });
+    }
+    return j;
+};
+// the manifests, fetched when missing or a day old (a failure keeps the old one)
+Kino.prototype.manifests = async function () {
+    let changed = false;
+    await Promise.all(this.addons.map(async (a) => {
+        if (a.manifest && Date.now() - (a.t || 0) < MANIFEST_MS) return;
+        try {
+            const m = await this.get(a.url, 0);
+            if (!m || typeof m.id !== 'string') throw new Error('not a manifest');
+            a.manifest = m;
+            a.t = Date.now();
+            changed = true;
+        } catch (e) { this.log('kino: addon ' + (a.manifest ? a.manifest.id : 'manifest') + ': ' + e.message); }
+    }));
+    if (changed) this.write(this.addonsFile, this.addons);
+    return this.addons.filter((a) => a.manifest);
+};
+Kino.prototype.item = function (meta, type) {
+    if (!meta || typeof meta.id !== 'string' || !meta.id) return null;
+    const series = type === 'series';
+    const k = this.put(key(type + ':' + meta.id), { t: series ? 'series' : 'movie', sid: meta.id, type: type, name: str(meta.name, 120) || meta.id, img: img(meta) });
+    const year = str(meta.releaseInfo, 20), genres = Array.isArray(meta.genres) ? meta.genres.filter((g) => typeof g === 'string').slice(0, 2).join(', ') : '';
+    const it = { id: k, title: str(meta.name, 120) || meta.id, channel: [year, genres].filter(Boolean).join(' · '), duration_s: runtimeS(meta.runtime),
+        meta: [meta.imdbRating ? '\u2605 ' + str(String(meta.imdbRating), 5) : '', series ? 'Series' : ''].filter(Boolean) };
+    if (series) it.pl = true;
+    return it;
+};
+Kino.prototype.catalog = async function (a, c, extra) {
+    const u = baseOf(a.url) + '/catalog/' + encodeURIComponent(c.type) + '/' + encodeURIComponent(c.id) + (extra ? '/' + extra : '') + '.json';
+    const j = await this.get(u, extra && /^search=/.test(extra) ? 120000 : CATALOG_MS);
+    return (Array.isArray(j && j.metas) ? j.metas : []).map((m) => this.item(m, c.type)).filter(Boolean);
+};
+// feed home (movies) / subs (series): the catalogs needing no extra, as shelves
+Kino.prototype.shelves = async function (type) {
+    const as = await this.manifests(), jobs = [];
+    as.forEach((a) => (Array.isArray(a.manifest.catalogs) ? a.manifest.catalogs : []).forEach((c) => {
+        if (!c || c.type !== type || jobs.length >= SHELVES) return;
+        if ((Array.isArray(c.extra) ? c.extra : []).some((x) => x && x.isRequired)) return;
+        if (Array.isArray(c.extraRequired) && c.extraRequired.length) return;
+        const name = str(c.name, 40) || c.id, own = a.url === CINEMETA;
+        jobs.push({ a: a, c: c, title: own ? name + (type === 'series' ? ' series' : ' movies') : name + ' \u00b7 ' + str(a.manifest.name, 30) });
+    }));
+    const got = await Promise.all(jobs.map((j) => this.catalog(j.a, j.c).then((items) => ({ title: j.title, items: items.slice(0, SHELF_ITEMS) }),
+        (e) => { this.log('kino: catalog ' + j.c.type + '/' + j.c.id + ': ' + e.message); return null; })));
+    const shelves = got.filter((s) => s && s.items.length);
+    if (!shelves.length && jobs.length) throw new Error('feed offline');
+    return shelves;
+};
+Kino.prototype.library = function (all) {
+    const p = this.d.positions(), ids = Object.keys(p).sort((a, b) => p[b].at - p[a].at);
+    return ids.filter((id) => this.keys[id] && (all || !p[id].done)).map((id) => {
+        const e = this.keys[id], r = p[id];
+        return { id: id, title: e.label || e.name, channel: e.series && this.keys[e.series] ? this.keys[e.series].name : (e.year || ''), duration_s: r.duration_s || null, meta: [] };
+    });
+};
+Kino.prototype.feed = async function (which) {
+    try {
+        if (which === 'home' || which === 'subs') {
+            const shelves = await this.shelves(which === 'home' ? 'movie' : 'series');
+            return this.d.emit({ ev: 'feed', which: which, items: [].concat.apply([], shelves.map((s) => s.items)).slice(0, 100), shelves: shelves });
+        }
+        if (which === 'wl' || which === 'hist') return this.d.emit({ ev: 'feed', which: which, items: this.library(which === 'hist'), shelves: [] });
+        return this.d.emit({ ev: 'feed', which: which, error: 'unknown feed' });
+    } catch (e) {
+        this.log('kino: feed ' + which + ': ' + e.message);
+        return this.d.emit({ ev: 'feed', which: which, error: 'feed offline' });
+    }
+};
+Kino.prototype.search = async function (q) {
+    q = typeof q === 'string' ? q.trim().slice(0, 100) : '';
+    if (!q) return this.d.emit({ ev: 'error', msg: 'empty search' });
+    const as = await this.manifests(), jobs = [];
+    as.forEach((a) => (Array.isArray(a.manifest.catalogs) ? a.manifest.catalogs : []).forEach((c) => {
+        const ex = Array.isArray(c && c.extra) ? c.extra : [];
+        const can = ex.some((x) => x && x.name === 'search') || (Array.isArray(c && c.extraSupported) && c.extraSupported.indexOf('search') >= 0);
+        if (can && (c.type === 'movie' || c.type === 'series') && jobs.length < 10) jobs.push({ a: a, c: c });
+    }));
+    const lists = await Promise.all(jobs.map((j) => this.catalog(j.a, j.c, 'search=' + encodeURIComponent(q)).catch((e) => { this.log('kino: search ' + j.c.id + ': ' + e.message); return null; })));
+    if (jobs.length && lists.every((l) => l === null)) return this.d.emit({ ev: 'error', msg: 'search offline' });
+    const out = [], seen = {};
+    for (let i = 0; out.length < RESULTS_MAX; i++) {   // interleaved: the best of each list first
+        let any = false;
+        lists.forEach((l) => { if (l && l[i]) { any = true; if (!seen[l[i].id]) { seen[l[i].id] = 1; out.push(l[i]); } } });
+        if (!any) break;
+    }
+    return this.d.emit({ ev: 'results', q: q, items: out.slice(0, RESULTS_MAX) });
+};
+Kino.prototype.meta = async function (e) {
+    const as = await this.manifests();
+    for (const a of as) {
+        if (!offers(a.manifest, 'meta', e.type, e.sid)) continue;
+        try {
+            const j = await this.get(baseOf(a.url) + '/meta/' + encodeURIComponent(e.type) + '/' + encodeURIComponent(e.sid) + '.json', META_MS);
+            if (j && j.meta) return j.meta;
+        } catch (x) { this.log('kino: meta: ' + x.message); }
+    }
+    throw new Error('feed offline');
+};
+// a series' episodes, in order (specials last), each with its key
+Kino.prototype.episodeItems = async function (sk) {
+    const s = this.keys[sk];
+    const m = await this.meta(s);
+    const vids = (Array.isArray(m.videos) ? m.videos : []).filter((v) => v && typeof v.id === 'string');
+    const sn = (v) => (Number(v.season) > 0 ? Number(v.season) : 1e6);
+    vids.sort((x, y) => sn(x) - sn(y) || (Number(x.episode) || 0) - (Number(y.episode) || 0));
+    const now = Date.now();
+    const items = vids.filter((v) => !v.released || Date.parse(v.released) <= now + 86400000).map((v) => {
+        const se = Number(v.season) > 0 ? 'S' + v.season + ' E' + v.episode : 'Special ' + (v.episode || '');
+        const name = str(v.name || v.title, 100);
+        const k = this.put(key('ep:' + v.id), { t: 'ep', sid: v.id, type: 'series', series: sk, name: s.name, label: s.name + ' ' + se,
+            img: /^https:\/\//.test(v.thumbnail || '') ? v.thumbnail : s.img });
+        return { id: k, title: se + (name ? ' \u00b7 ' + name : ''), channel: s.name, duration_s: null,
+            meta: v.released ? [String(v.released).slice(0, 10)] : [] };
+    });
+    this.episodes[sk] = items.map((i) => i.id);
+    return items;
+};
+Kino.prototype.playlists = function () {
+    const p = this.d.positions(), seen = {}, out = [];
+    Object.keys(p).sort((a, b) => p[b].at - p[a].at).forEach((id) => {
+        const e = this.keys[id], sk = e && e.series;
+        if (!sk || seen[sk] || !this.keys[sk]) return;
+        seen[sk] = 1;
+        out.push({ id: sk, title: this.keys[sk].name, count: null, meta: ['Last: ' + (e.label || '').replace(this.keys[sk].name + ' ', '')], thumb: sk });
+    });
+    return this.d.emit({ ev: 'playlists', items: out });
+};
+Kino.prototype.playlist = async function (id) {
+    const s = this.keys[id];
+    if (!s || s.t !== 'series') return this.d.emit({ ev: 'playlist', id: String(id), error: 'bad playlist' });
+    try {
+        const items = await this.episodeItems(id);
+        return this.d.emit({ ev: 'playlist', id: id, title: s.name, items: items });
+    } catch (e) {
+        this.log('kino: episodes: ' + e.message);
+        return this.d.emit({ ev: 'playlist', id: id, error: 'feed offline' });
+    }
+};
+Kino.prototype.related = async function (id) {
+    const e = this.keys[id];
+    if (!e || e.t !== 'ep') return this.d.emit({ ev: 'related', id: String(id), items: [] });
+    try {
+        const eps = await this.episodeItems(e.series), i = eps.findIndex((x) => x.id === id);
+        return this.d.emit({ ev: 'related', id: id, items: i >= 0 ? eps.slice(i + 1, i + 11) : [] });
+    } catch (x) { return this.d.emit({ ev: 'related', id: id, error: 'related offline' }); }
+};
+// the http(s) streams for a movie or an episode, best first: [{url, headers, label}]
+Kino.prototype.streams = async function (e, height) {
+    const as = await this.manifests(), all = [];
+    await Promise.all(as.map(async (a, order) => {
+        if (!offers(a.manifest, 'stream', e.type, e.sid)) return;
+        try {
+            const j = await this.get(baseOf(a.url) + '/stream/' + encodeURIComponent(e.type) + '/' + encodeURIComponent(e.sid) + '.json', STREAMS_MS);
+            (Array.isArray(j && j.streams) ? j.streams : []).forEach((s, i) => {
+                const sc = score(s, height || 720, order * 50 + i);
+                if (sc === null) return;
+                const px = s.behaviorHints && s.behaviorHints.proxyHeaders && s.behaviorHints.proxyHeaders.request;
+                all.push({ sc: sc, url: s.url, headers: px && typeof px === 'object' ? px : {}, label: str((s.name || '') + ' ' + (s.title || s.description || ''), 120), addon: str(a.manifest.name, 40) });
+            });
+        } catch (x) { this.log('kino: streams from ' + str(a.manifest.name, 40) + ': ' + x.message); }
+    }));
+    all.sort((x, y) => y.sc - x.sc);
+    return all.slice(0, CANDS);
+};
+Kino.prototype.subtitles = async function (e, hl) {
+    const as = await this.manifests(), want = [LANG3[hl] || hl, hl];
+    for (const a of as) {
+        if (!offers(a.manifest, 'subtitles', e.type, e.sid)) continue;
+        try {
+            const j = await this.get(baseOf(a.url) + '/subtitles/' + encodeURIComponent(e.type) + '/' + encodeURIComponent(e.sid) + '.json', STREAMS_MS);
+            const subs = (Array.isArray(j && j.subtitles) ? j.subtitles : []).filter((s) => s && /^https:\/\//.test(s.url) && want.indexOf(String(s.lang)) >= 0);
+            for (const s of subs.slice(0, 3)) {
+                const r = await this.d.opts.ytRequest('GET', s.url, null, null, REQ_MS);
+                const cues = r.status === 200 ? parseSubs(r.body) : [];
+                if (cues.length > 10) return { lang: hl, cues: cues };
+            }
+        } catch (x) { this.log('kino: subtitles: ' + x.message); }
+    }
+    return null;
+};
+// the addon list: {ev:'addons', items:[{url, name, id, types, resources}]}; add/remove keep at least one catalog addon
+Kino.prototype.sendAddons = async function () {
+    await this.manifests();
+    return this.d.emit({ ev: 'addons', items: this.addons.map((a) => ({ url: a.url.replace(/\/[^/]{20,}\/manifest\.json/, '/\u2026/manifest.json'),
+        name: a.manifest ? str(a.manifest.name, 60) : '?', id: a.manifest ? str(a.manifest.id, 80) : '', ok: !!a.manifest,
+        resources: a.manifest && Array.isArray(a.manifest.resources) ? a.manifest.resources.map((r) => (typeof r === 'string' ? r : r && r.name)).filter(Boolean) : [] })) });
+};
+Kino.prototype.addAddon = async function (u) {
+    u = String(u || '').trim().replace(/^stremio:\/\//, 'https://');
+    const no = (msg) => { this.d.emit({ ev: 'error', cmd: 'addon_add', msg: msg }); return { error: msg }; };
+    if (!okUrl(u)) return no('An addon is an https address ending in manifest.json');
+    if (this.addons.some((a) => a.url === u)) { await this.sendAddons(); return { ok: true }; }
+    if (this.addons.length >= ADDONS_MAX) return no('Too many addons: remove one first');
+    try {
+        const m = await this.get(u, 0);
+        if (!m || typeof m.id !== 'string' || !Array.isArray(m.resources)) throw new Error('not a Stremio addon manifest');
+        this.addons.push({ url: u, manifest: m, t: Date.now() });
+        this.write(this.addonsFile, this.addons);
+        this.log('kino: addon added: ' + str(m.name, 60));
+    } catch (e) { return no('The addon did not answer (' + e.message + ')'); }
+    await this.sendAddons();
+    return { ok: true };
+};
+Kino.prototype.removeAddon = function (i) {
+    i = Number(i);
+    if (!(i >= 0 && i < this.addons.length) || this.addons.length <= 1) return this.d.emit({ ev: 'error', cmd: 'addon_remove', msg: 'cannot remove' });
+    this.addons.splice(i, 1);
+    this.write(this.addonsFile, this.addons);
+    this.cache = {};
+    return this.sendAddons();
+};
+Kino.prototype.moveAddon = function (i, by) {
+    i = Number(i);
+    const j = i + (by < 0 ? -1 : 1);
+    if (!(i >= 0 && i < this.addons.length && j >= 0 && j < this.addons.length)) return this.sendAddons();
+    const t = this.addons[i];
+    this.addons[i] = this.addons[j];
+    this.addons[j] = t;
+    this.write(this.addonsFile, this.addons);
+    return this.sendAddons();
+};
+
+// ---- the Daemon's side
+function install(Daemon, Account, h) {
+    const P = Daemon.prototype;
+    P.kinoInit = function () {
+        if (this.kino) return this.kino;
+        this.opts.spare = false;          // no yt-dlp to keep warm
+        this.kino = new Kino(this);
+        return this.kino;
+    };
+    // the YouTube account: Kino has none. Signed in for the app's pages; the feeds come from the addons
+    Account.prototype.status = function () { return { ev: 'auth', state: 'signed_in' }; };
+    Account.prototype.load = function () { return null; };
+    Account.prototype.token = function () { return Promise.reject(Object.assign(new Error('no account'), { signedOut: true })); };
+    Account.prototype.start = function () { return this.emit(this.status()); };
+    Account.prototype.signOut = function () { return this.emit(this.status()); };
+    Account.prototype.resumeAt = function () { return Promise.resolve(0); };
+    // no YouTube history, SponsorBlock, yt-dlp, prefetch or log relay
+    P.trackStart = function () { return Promise.resolve(); };
+    P.ping = function () { return Promise.resolve(); };
+    P.loadSegments = function () { return Promise.resolve(); };
+    P.prefetch = function () { return undefined; };
+    P.keepWarm = function () { return undefined; };
+    P.ytdlpTick = function () { return undefined; };
+    P.ytdlpSoon = function () { return undefined; };
+    P.updateYtdlp = function () { return undefined; };
+    P.sendLogs = function () { return this.emit({ ev: 'logs_error', msg: 'closed' }); };
+    P.hello = function (m) {
+        this.kinoInit();
+        this.hl = typeof m.lang === 'string' && /^[a-z]{2}$/.test(m.lang) ? m.lang : null;
+        this.gl = typeof m.region === 'string' && /^[A-Z]{2}$/.test(m.region) ? m.region : null;
+        this.log('hello: app ' + (/^\d+(\.\d+){0,3}$/.test(String(m.app)) ? m.app : 'unknown') + ', lang ' + (this.hl || '-'));
+        const clk = h.clockBehind((this.opts.now || Date.now)());
+        this.clockSaid = clk;
+        this.emit(Object.assign({ ev: 'hello', service: h.VERSION, caps: KINO_CAPS.concat(this.ram ? ['stream'] : []) }, clk ? { clock: clk } : {}));
+        this.kino.manifests().catch(() => undefined);   // warm: the first page needs them
+        return undefined;
+    };
+    const onLine = P.onLine;
+    P.onLine = function (line) {
+        const k = this.kinoInit();
+        let m;
+        try { m = JSON.parse(line); } catch (e) { return onLine.call(this, line); }
+        if (!m || typeof m !== 'object') return onLine.call(this, line);
+        const id = typeof m.id === 'string' ? m.id : '';
+        switch (m.cmd) {
+        case 'auth': case 'auth_status': case 'sign_out': return this.emit(this.account.status());
+        case 'feed': return k.feed(m.which);
+        case 'search': return k.search(m.q);
+        case 'playlists': return k.playlists();
+        case 'playlist': return k.playlist(id);
+        case 'related': return k.related(id);
+        case 'thumb': return this.thumb(id);
+        case 'prefetch': return undefined;
+        case 'addons': return k.sendAddons();
+        case 'addon_add': return k.addAddon(m.url);
+        case 'addon_remove': return k.removeAddon(m.i);
+        case 'addon_move': return k.moveAddon(m.i, m.by);
+        case 'channels': case 'channel': case 'comments': case 'replies': case 'moments': case 'summary': case 'ask': case 'ask_chip':
+        case 'library': case 'download': case 'remove': case 'auto_download': case 'ytdlp': case 'health': case 'avatar':
+            return this.emit({ ev: 'error', cmd: m.cmd, msg: 'unknown cmd ' + m.cmd });
+        default: return onLine.call(this, line);
+        }
+    };
+    // a key's picture: the item's own image URL through thumb.js --url
+    P.thumbData = async function (id) {
+        const e = this.kinoInit().keys[id];
+        if (!e || !e.img) throw new Error('no picture');
+        const tdir = path.join(this.opts.cacheDir, 'thumbs'), tf = path.join(tdir, id + '.rgba');
+        try { const b = fs.readFileSync(tf); if (b.length === 230400) return b; } catch (x) { /* not yet */ }
+        const i = this.thumbN++ % this.thumbQ.length;
+        const p = this.thumbQ[i].then(() => this.thumbFetch(['--url', e.img], 230400));
+        this.thumbQ[i] = p.catch(() => {});
+        const data = await p;
+        try { h.mkdirp(tdir); fs.chmodSync(tdir, 0o700); fs.writeFileSync(tf, data, { mode: 0o600 }); this.pruneThumbs(tdir); } catch (x) { this.log('thumb cache: ' + x.message); }
+        return data;
+    };
+    // play <key>: its streams first (a quality restart of the same play keeps them, ranked again for the new height)
+    const play = P.play;
+    P.play = async function (id, rect, fill, at, quality, skip, restore, noUpscale, next, subs) {
+        const k = this.kinoInit(), e = k.keys[id];
+        if (!e || (e.t !== 'movie' && e.t !== 'ep')) return this.emit({ ev: 'error', msg: 'not playable' });
+        const height = h.qualityHeight(quality, h.readJson(this.opts.leaseFile));
+        const ask = this.kinoAsk = {};
+        let cands;
+        try { cands = await k.streams(e, height); } catch (x) { cands = []; }
+        if (this.kinoAsk !== ask) return undefined;   // another play meanwhile
+        if (!cands.length) {
+            this.log('kino: no stream for ' + id);
+            return this.emit({ ev: 'error', msg: 'No stream the car can play: add a stream addon with direct (http) links, H.264 up to 1080p' });
+        }
+        this.log('kino: ' + cands.length + ' streams for ' + id + ' at ' + height + 'p; first from ' + cands[0].addon);
+        this.kinoSrc = { id: id, cands: cands, i: 0, title: e.label || e.name, lang: this.hl };
+        return play.call(this, id, rect, fill, at, quality, skip, restore, noUpscale, next, subs);
+    };
+    // the source goes to kinofetch.py on its stdin (first line), never through a file or the log
+    const spawnJob = P.spawnJob;
+    P.spawnJob = function (job) {
+        if (job[0] !== 'fetch') return spawnJob.call(this, job);
+        const s = this.kinoSrc, id = job[job.length - 2];
+        const dd = job.indexOf('--');
+        job = job.slice(0, dd).concat(['--src-stdin', '--lang', this.hl || 'en'], job.slice(dd));
+        const child = spawnJob.call(this, job);
+        const c = s && s.id === id ? s.cands[s.i] : null;
+        try { child.stdin.write(JSON.stringify(c ? { url: c.url, headers: c.headers, title: s.title, lang: s.lang } : {}) + '\n'); } catch (x) { /* it died: close says */ }
+        return child;
+    };
+    // a file the car cannot decode: the next stream at once (before playback starts)
+    const fetchVideo = P.fetchVideo;
+    P.fetchVideo = function (id, dir, how, at) {
+        return fetchVideo.call(this, id, dir, how, at).catch((e) => {
+            const s = this.kinoSrc;
+            if (/^unsupported:/.test(e.message) && s && s.id === id && s.i + 1 < s.cands.length) {
+                this.log('kino: stream ' + (s.i + 1) + ' of ' + s.cands.length + ' ' + e.message + ' - the next one');
+                s.i++;
+                return this.fetchVideo(id, dir, how === 'again' ? 'again' : undefined, at);
+            }
+            throw e;
+        });
+    };
+    // subtitles: the addons' (OpenSubtitles), in the app's language, kept in memory for this play
+    P.fetchCaptions = function (id) {
+        const c = this.cur, e = this.kinoInit().keys[id];
+        if (!c || c.id !== id || !c.subs || !e || c.kinoSubs) return;
+        c.kinoSubs = true;
+        this.kino.subtitles(e, c.subs === '-' ? 'en' : c.subs).then((r) => {
+            if (!r || this.cur !== c) return;
+            c.captions = { lang: r.lang, kind: 'manual', cues: r.cues };
+            this.log('captions: ' + r.cues.length + ' cues from an addon');
+            this.sendCaptions();
+        }).catch((x) => this.log('captions: ' + x.message));
+    };
+    P.loadCaptions = function (id) { return this.fetchCaptions(id); };
+
+    // ---- rolling audio (kinofetch.py's audio.head.m4a, rewritten as playback nears its end)
+    // a newer roll: the waiting player starts on it at once when it holds the place; a player near its file's end
+    // switches now (else onTime does when it gets there)
+    P.onHeadMore = function (ms) {
+        const c = this.cur;
+        if (!c) return undefined;
+        this.fullReady = false;
+        this.head = { ms: ms };
+        if (!this.ticking || this.switching || this.replayingNow()) return undefined;
+        const from = c.audioFrom || 0, margin = this.opts.headMarginMs;
+        if (this.headWait) {
+            if (this.elapsed >= from && this.elapsed < ms - margin) {
+                this.log('audio: roll to ' + ms + ' holds ' + this.elapsed + ': playing on');
+                this.headWait = false;
+                this.stoppedAt = this.elapsed;
+                this.checkBuffering();
+                if (!this.paused) return this.replayAt('audio roll');
+            }
+            return undefined;
+        }
+        if (!this.paused && this.headFile && this.elapsed > (this.headPlaying || 0) - (this.opts.rollSwitchMs || 25000)) return this.switchHead();
+        return undefined;
+    };
+    // the newest audio.head.m4a on the live connection, at the clock (as RideTube's head -> full switch)
+    P.switchHead = async function () {
+        const gen = this.gen, c = this.cur, upto = this.head ? this.head.ms : 0;
+        if (!c || this.switching || upto <= (this.headPlaying || 0)) return undefined;
+        this.switching = true;
+        this.sawPlay = false;
+        this.log('audio: roll at ' + this.elapsed + ' (file to ' + (this.headPlaying || 0) + ' -> ' + upto + ')');
+        const held = Date.now() - this.lastTickAt > this.opts.tickGapMaxMs;
+        let target;
+        try {
+            await this.audio.replay(path.join(c.dir, 'audio.head.m4a'));
+            this.headFile = true;
+            this.headPlaying = upto;
+            if (gen !== this.gen) return undefined;
+            target = held ? this.elapsed : this.elapsed + (Date.now() - this.lastTickAt);
+            await this.audio.seek(target);
+        } catch (e) {
+            if (gen !== this.gen) return undefined;
+            this.switching = false;
+            return this.failPlayback('audio roll: ' + e.message);
+        }
+        if (gen !== this.gen) return undefined;
+        this.switching = false;
+        this.elapsed = target;
+        this.lastTickAt = Date.now();
+        this.settle = { ms: target, until: Date.now() + 3000 };
+        if (this.paused) await this.hold(target);
+        this.checkBuffering();
+        return undefined;
+    };
+    const startAudio = P.startAudio;
+    P.startAudio = function (file, gen) {
+        const p = startAudio.call(this, file, gen);
+        this.headPlaying = this.headFile && this.head ? this.head.ms : 0;
+        return p;
+    };
+    const waitFull = P.waitFull;
+    P.waitFull = async function (ms) {
+        const r = await waitFull.call(this, ms);
+        // a roll that already holds the place (it came while the player still had the older one): on at once
+        if (this.headWait && this.head && this.head.ms > (this.headPlaying || 0)) this.onHeadMore(this.head.ms);
+        return r;
+    };
+    const onTime = P.onTime;
+    P.onTime = function (v) {
+        if (this.ticking && v && v.total > 1 && this.head && !this.fullReady && this.headFile && !this.switching && !this.paused && !this.headWait &&
+            !this.replayingNow() && !this.tickWaiter && this.head.ms > (this.headPlaying || 0) + 5000 &&
+            v.elapsed >= (this.headPlaying || 0) - (this.opts.rollSwitchMs || 25000)) {
+            this.elapsed = v.elapsed;
+            this.lastTickAt = Date.now();
+            this.switchHead().catch((e) => this.log(e));
+            return undefined;
+        }
+        return onTime.call(this, v);
+    };
+    // a seek outside the sound fetched (far ahead, or before the roll's real sound): everything again from there
+    const seek = P.seek;
+    P.seek = function (ms) {
+        const c = this.cur;
+        ms = Math.max(0, Math.floor(Number(ms) || 0));
+        if (c && c.stream && !this.waiting() && (this.state === 'playing' || this.state === 'paused') && this.ticking) {
+            const ahead = this.fetchedMs !== Infinity && ms > this.fetchedMs + this.opts.streamJumpMs;
+            const before = ms + 1000 < (c.audioFrom || 0);
+            if ((this.head && (ahead || before)) || (!this.head && before)) return this.restartAt(ms, ahead ? 'seek ahead' : 'seek back');
+        }
+        return seek.call(this, ms);
+    };
+    P.restartAt = async function (ms, why) {
+        const c = this.cur, gen = this.gen;
+        if (this.total) ms = Math.min(ms, Math.max(0, this.total - 1000));
+        this.log('kino: ' + why + ' to ' + ms + ': the file again from there');
+        this.elapsed = ms;
+        this.lastTickAt = Date.now();
+        this.ytdecSeek(ms);
+        c.audioFrom = ms;
+        this.fullReady = false;
+        this.head = { ms: 0 };
+        this.fetchedMs = ms;
+        if (!this.headWait) await this.waitFull(ms);
+        if (gen !== this.gen) return undefined;
+        await this.stopFetch();
+        if (gen !== this.gen || this.cur !== c) return undefined;
+        ['video.h264', 'video.h264.part', 'index.bin'].forEach((f) => { try { fs.unlinkSync(path.join(c.vdir, f)); } catch (e) { /* none */ } });
+        this.checkBuffering();
+        return this.fetchVideo(c.id, c.dir, 'again', { ms: ms, videoOnly: false }).catch((e) => {
+            if (gen === this.gen) return this.failPlayback('fetch: ' + e.message);
+            return undefined;
+        });
+    };
+    const outsideRam = P.outsideRam;
+    P.outsideRam = function (ms) {
+        const c = this.cur;
+        if (c && this.fullReady && ms + 1000 < (c.audioFrom || 0)) return false;   // seek() restarts that one with the sound
+        return outsideRam.call(this, ms);
+    };
+}
+
+module.exports = { install: install, Kino: Kino, score: score, parseSubs: parseSubs, offers: offers, key: key, DEFAULT_ADDONS: DEFAULT_ADDONS, BAD_RE: BAD_RE };

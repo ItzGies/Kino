@@ -1,0 +1,127 @@
+{
+  "id": "kn-kino-d",
+  "kind": "tool",
+  "version": "0.1.0",
+  "license": "GPL-3.0-or-later",
+  "title": "Kino service",
+  "description": "The car side of Kino, movies and series from Stremio addons: the addons asked from the car (jap-node22's thumbnails, the daemon's own requests, as its internet uid); one http(s) file per play read by ffmpeg (kn-ffmpeg) in mgu-python's kinofetch.py; audio through the BMW MediaPlayer in rolling files, video decoded by ytdec into the mgu-render video layer; controlled by the Kino app over /run/kn-kino-d/ctl.sock. Forked from RideTube (jap-ridetube-d).",
+  "requires": {
+    "mgu-deploy": "0.7.0",
+    "mgu-python": "1.0.2",
+    "jap-node22": "22.23.4",
+    "mgu-render": "0.6.11",
+    "kn-ffmpeg": "6.0.1"
+  },
+  "uninstallable": true,
+  "internet": true,
+  "uids": "state/internet-uids",
+  "mguHmi": [
+    "ID7"
+  ],
+  "files": [
+    {
+      "path": "ytd.js",
+      "from": "ytd.js",
+      "mode": "0644"
+    },
+    {
+      "path": "kino.js",
+      "from": "kino.js",
+      "mode": "0644"
+    },
+    {
+      "path": "kinofetch.py",
+      "from": "kinofetch.py",
+      "mode": "0644"
+    },
+    {
+      "path": "health.js",
+      "from": "health.js",
+      "mode": "0644"
+    },
+    {
+      "path": "proxy.js",
+      "from": "proxy.js",
+      "mode": "0644"
+    },
+    {
+      "path": "remote.js",
+      "from": "remote.js",
+      "mode": "0644"
+    },
+    {
+      "path": "remote.html",
+      "from": "remote.html",
+      "mode": "0644"
+    },
+    {
+      "path": "remote-strings.json",
+      "from": "remote-strings.json",
+      "mode": "0644"
+    },
+    {
+      "path": "ytdec",
+      "from": "build/ytdec",
+      "mode": "0755"
+    },
+    {
+      "path": "oapgen.js",
+      "from": "../../kit/tools/oapgen/gen.js",
+      "mode": "0644"
+    },
+    {
+      "path": "thumb.js",
+      "from": "thumb.js",
+      "mode": "0644"
+    },
+    {
+      "path": "vendor/jpeg-js/decoder.js",
+      "from": "vendor/jpeg-js/decoder.js",
+      "mode": "0644"
+    },
+    {
+      "path": "vendor/jpeg-js/LICENSE",
+      "from": "vendor/jpeg-js/LICENSE",
+      "mode": "0644"
+    },
+    {
+      "path": "check.sh",
+      "from": "check.sh",
+      "mode": "0755"
+    },
+    {
+      "path": "LICENSE",
+      "from": "../../LICENSE",
+      "mode": "0644"
+    },
+    {
+      "path": "THIRD_PARTY_LICENSES",
+      "from": "../../THIRD_PARTY_LICENSES",
+      "mode": "0644"
+    }
+  ],
+  "check": [
+    "check.sh"
+  ],
+  "units": [
+    {
+      "name": "kn-kino-d.service",
+      "from": "systemd/kn-kino-d.service"
+    }
+  ],
+  "enable": [
+    {
+      "unit": "kn-kino-d.service",
+      "target": "multi-user.target"
+    }
+  ],
+  "crashNames": [
+    "ytdec"
+  ],
+  "recmgr": [
+    "kn-kino-d"
+  ],
+  "restart": [
+    "kn-kino-d.service"
+  ]
+}

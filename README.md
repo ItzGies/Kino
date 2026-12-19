@@ -1,128 +1,85 @@
-<div align="center">
+# Kino
 
-<img src="docs/media/idrive-g05.gif" alt="RideTube on the iDrive screen of a BMW X5 (G05)" width="820">
-
-# RideTube
-
-**YouTube videos on the BMW iDrive 7 head unit, played by the car itself.**<br>
-An experimental, unofficial video client for the MGU.
-
-[![Latest release](https://img.shields.io/github/v/release/JustAnotherPU/ridetube?label=release&color=1C69D4)](https://github.com/JustAnotherPU/ridetube/releases/latest)
-[![BMW iDrive 7 (MGU)](https://img.shields.io/badge/BMW-iDrive%207%20%28MGU%29-1C69D4)](#requirements)
-[![MGU Store](https://img.shields.io/badge/install-MGU%20Store-555555)](#install)
-[![GPL-3.0 licence](https://img.shields.io/badge/license-GPL--3.0-blue)](LICENSE)
-
-[Install](#install) · [Settings](#settings) · [Known limits](#known-limits) · [Guide](docs/GUIDE.md) · [Changelog](CHANGELOG.md) · [Write-up](https://everythingpatched.com/posts/ridetube/)
-
-[English](README.md) · [简体中文](README.zh-CN.md)
-
-</div>
-
-> [!IMPORTANT]
-> RideTube is free and not for commercial use. Please don't sell it, charge for installing it, or bundle it in a paid product.
+**Movies and series from Stremio addons on the BMW iDrive 7 head unit (MGU), played by the car itself.**
+An experimental, unofficial fork of [RideTube](https://github.com/JustAnotherPU/ridetube), installed through the
+[MGU Store](https://github.com/robertnisipeanu/mgu-store).
 
 > [!WARNING]
-> **Experimental and unofficial.** RideTube is an unofficial client for YouTube. It is not affiliated with,
-> endorsed by or sponsored by Google or YouTube. Use it at your own risk. You are responsible for following
-> YouTube's Terms of Service and the laws of your country, and for using it safely: by default the picture
-> shows only while the car is parked.
+> **Experimental, unofficial, not yet run on a car.** Kino is not affiliated with Stremio, BMW or RideTube's author.
+> It speaks the public Stremio addon protocol; which addons you add, and what they link to, is your responsibility.
+> Use it safely: by default the picture shows only while the car is parked. While driving, the sound plays on through
+> the car's speakers (a podcast view replaces the picture).
 
-RideTube plays videos on the BMW iDrive 7 head unit (MGU). Everything runs on the car, over the car's own internet connection. It shows in English, French, Dutch, German, Spanish, Italian, Portuguese, Russian, Simplified Chinese or Korean. Chinese translation by 小白151 (JackieZ123430); the [Chinese guide](README.zh-CN.md) covers setup, playback settings and font coverage.
+## What it does
 
 | | |
 |---|---|
-| ![Search results on the car](docs/media/search-car.png) | ![The player on the car](docs/media/player-car.png) |
-| Search on the car (two thumbnails blurred) | The player, chapters as gaps in the bar |
+| Movies | The movie catalogs of your addons as shelves (Cinemeta's Popular and Featured built in) |
+| Series | The series catalogs; a series opens on its episodes, in order (specials last) |
+| Search | Every addon catalog that can search, movies and series together |
+| Library / My series | What you played on this car; the series you watch, to pick the next episode |
+| Up next | The next episode starts after the countdown; the steering wheel's next button skips ahead |
+| Streams | Asked from your stream addons, ranked for the car: H.264 up to the quality setting (1080p, 720p, 480p, 360p) |
+| Subtitles | From a subtitles addon (OpenSubtitles v3 built in), in the car's language |
+| Addons | A page on the car lists them (press: up one place; press again: remove). Add one by pasting its link on the phone page |
+| Driving | The sound plays on; the picture comes back when you stop. "Video while driving" stays RideTube's opt-in (passengers, video-in-motion coding, a disclaimer) |
 
-## Features
+Everything runs on the car, over the car's own internet connection (the Store's `mgu-uplink`).
 
-| Area | What you get |
-| --- | --- |
-| Your feeds | Home, Subscriptions, Watch later, History, Playlists (sign in with a code on your phone) |
-| Up next | The first related video plays after a 5 s countdown; the steering wheel's next button skips ahead |
-| Finding videos | Search, channel pages, chapters, quality, fill or fit |
-| SponsorBlock | Skips sponsor, self-promotion and intro segments |
-| Driving | A podcast view replaces the picture; the sound plays on through the car |
-| Streaming | About 2 minutes kept ahead in RAM, so five minutes watched uses about five minutes of data |
-| Downloads | Keep videos on the car and play them with no internet |
-| Send logs, Health check | In the menu; nothing is sent unless you confirm |
+## What plays, what does not
 
-Details: [docs/GUIDE.md](docs/GUIDE.md#features).
+The car decodes **H.264, 8-bit, up to 1080p** in hardware. Kino therefore plays **direct http(s) links** to MKV or MP4
+files that hold H.264 video, with any common audio (AAC, AC-3, E-AC-3, DTS, Opus... are turned into AAC on the car).
+
+- Left out before trying: HEVC/x265, AV1, VP9, 10-bit, HDR/Dolby Vision, 4K, remuxes, 3D.
+- A file that turns out unplayable (its label lied) is skipped: the next stream is tried by itself.
+- **Torrent streams (`infoHash`) are not played.** A torrent engine on the head unit would write gigabytes to its flash
+  and use its upload. Stream addons that hand out direct links (for example a debrid service configured in Torrentio or
+  similar) work.
+- YouTube trailers and "external" links are ignored.
 
 ## Requirements
 
-- A BMW with iDrive 7 (MGU, `ID7`) and the [MGU Store](https://github.com/robertnisipeanu/mgu-store) installed.
-- The car online through the Store's uplink (`mgu-uplink`).
-- Installed for you as requirements, so keep their sources in the Store: from the Store's own source, the renderer `mgu-render` 0.6.11 or newer, `mgu-deploy` 0.7.0 and `mgu-python` 1.0.2; from the Store's default `cauliflowermossgrape/idrive7-apps` source, the controller gate `mgu-inputgate` 1.0.0.
+- BMW with iDrive 7 (MGU, `ID7`), root SSH, the [MGU Store](https://github.com/robertnisipeanu/mgu-store) installed.
+- Internet through the Store's uplink (phone hotspot, Wi-Fi, LTE stick).
+- From the Store's sources: `mgu-render` 0.6.11+, `mgu-deploy` 0.7.0, `mgu-python` 1.0.2, `mgu-inputgate` 1.0.0;
+  from `JustAnotherPU/mgu-apps`: `jap-node22`. Kino adds `kn-ffmpeg` (a static FFmpeg 6.0.1, ~150 MB on `/var/opt`).
 
+## Install (once you have published a release)
 
-## Install
-
-1. In the MGU Store, add the source `JustAnotherPU/ridetube`.
-2. Pick **Releases** when the Store asks what to follow. Type only `owner/repo`: the Store refuses a `:releases` at the end.
-3. Install RideTube. The Store installs its service (`jap-ridetube-d`, the player, the yt-dlp fetcher and the video decoder) and `jap-node22`, the Node.js 22 that the service runs on, with it.
-
-Optional Full-width touch and `jap-node22`: [install notes](docs/GUIDE.md#install-notes).
+1. Build and publish a release from your fork (see [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md)): the app package needs
+   the `oap-sdk` extracted from a BMW app on your own car, so nobody can ship it for you.
+2. In the MGU Store: Sources -> Add source -> `<you>/kino` -> Releases. Install **Kino** (it brings `kn-kino-d`,
+   `kn-ffmpeg` and `jap-node22`).
+3. Open Kino. Movies and Series show Cinemeta's catalogs at once. To play anything, add a stream addon: Addons ->
+   Add an addon -> scan the QR code with a phone on the car's hotspot -> paste the addon's `.../manifest.json` link.
 
 ## Settings
 
 | Setting | Values |
-| --- | --- |
-| Language | Auto (the car's language) or one of the languages above |
-| Video while driving | Off by default. Read the [conditions and disclaimer](docs/GUIDE.md#settings) first |
-| Fill the screen | Off by default (black bars); on crops the picture |
-| Video quality | Auto (720p on Wi-Fi, 480p on phone data), 720p, 480p or 360p |
-| Show members-only videos | Off by default |
-| Show Shorts | Off by default |
-| SponsorBlock | Per category: skip, show a Skip button, or off |
-| Parked: pause when the 12 V battery is under | 60, 65 (default) or 70 %, or never |
-| Sign in / Sign out | In the app's menu |
-
-## Tested on
-
-| | |
 |---|---|
-| Car | BMW X5 xDrive45e (G05), iDrive 7 (MGU, ID7 HMI), firmware P18_23w44.2-1-3 |
-| Internet | the Store's uplink over home Wi-Fi and an iPhone hotspot |
-
-One car only so far. Reports from other cars are welcome in the issues.
-
+| Stream quality | Auto (720p on Wi-Fi, 480p on phone data), 1080p, 720p, 480p, 360p: the stream nearest under it wins |
+| Subtitles | On / off (the car's language) |
+| Video while driving | Off by default; RideTube's conditions and disclaimer apply unchanged |
+| Fill the screen | Off (black bars) / on (cropped) |
+| Parked: pause when the 12 V battery is under | 60, 65, 70 % or never |
 
 ## Known limits
 
-- yt-dlp breaks now and then when YouTube changes; by default the service updates it on the car.
-- H.264 or VP9 (profile 0) only, up to 720p. Videos offered only as AV1 or HDR do not play.
-- Sign-in uses YouTube's TV device sign-in; RideTube ships no client id.
-- The switch from the first seconds of sound to the full file may be heard as a short break.
-- With a wrong head unit clock, RideTube skips the certificate date check and warns you.
-- The service runs as root, with its control socket open only to the RideTube app's user.
+- **Not yet tested on a car.** The fetcher, the daemon's audio rolls and the addon layer pass their tests on a computer
+  against real FFmpeg and a simulated BMW MediaPlayer (`native/kn-kino-d/test/`). The car-side pieces (ytdec, the
+  MediaPlayer link, the renderer) are RideTube's, unchanged except ytdec's file name.
+- The car's player plays only whole files, and a movie's sound comes interleaved with its picture, so the sound is
+  handed over in **rolls** of a few minutes: a new file every few minutes, switched at the clock. RideTube saw that
+  such a switch "may be heard as a short break"; expect one each roll until it is measured and tuned (`rollSwitchMs`,
+  `streamAheadMs` in `ytd.js`).
+- A seek far ahead (or behind the last two minutes) starts the file again from there: a few seconds of buffering.
+- The window ahead (6 min) goes to flash when it does not fit the 256 MB RAM budget (high bitrates), as RideTube does.
+- Subtitles are matched by title, not by file hash: they can be off for some releases.
+- The new screens' text is English in every language for now (translations welcome).
 
-Details and security risks: [docs/GUIDE.md](docs/GUIDE.md#known-limits).
+## Credits and license
 
-To uninstall, sign out in RideTube first, then remove RideTube and `jap-ridetube-d` in the MGU Store ([steps](docs/GUIDE.md#uninstall)).
-
-## Translations and development
-
-Pull requests that add a language are welcome, and I will merge them. Or open an issue that names the one you want. How to add a language, build and test: [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md).
-
-## Contributors
-
-Thanks to everyone whose code is in RideTube:
-
-- @cars-done: your playlists on the rail, Cyrillic text, touch seeking, the video's title and picture on the cluster and the media screen, the steering wheel's next and previous buttons, and Repeat.
-- @alexarghir98: Romanian ș ț, and accented letters the fonts lack drawn as their base letter.
-- @marilykinson-glitch: the History and Liked feeds, related videos, the Shorts handling, the dropout recovery and the command-sequence tests, from their fork.
-- @JackieZ123430 (小白151): the Simplified Chinese translation.
-- @Asksket: Close ends the video and goes back to the list.
-- @istt1899: the HTTP and SOCKS5 tunnels used for the MGU Store's proxy, from their fork.
-- @7amoody1985: streaming the playing video in a window that follows playback, and seeks and resumes that start where you are, from #20.
-- @jaimeen77-cmyk: the Korean translation, the Hangul font, and Korean text on the car's GPU (#28).
-- @robertnisipeanu: the volume pill on the car's 0 to 100 scale (#27).
-- @youuseph: the Polish translation (#31).
-
-
-## License
-
-GPL-3.0-or-later, Copyright (c) 2026 JustAnotherPU ([LICENSE](LICENSE)). Parts come from others under their own licences (the app kit: MIT; parts of `native/ytdec`: GPL-3.0-or-later; yt-dlp: Unlicense, fetched at build time; SponsorBlock data: CC BY-NC-SA 4.0): see [THIRD_PARTY_LICENSES](THIRD_PARTY_LICENSES).
-
-The code is GPL-3.0-or-later. The request at the top, no commercial use, is the author's wish and separate from the licence.
+GPL-3.0-or-later. Kino is built on RideTube by JustAnotherPU and its contributors (the app kit, the daemon's
+playback engine, ytdec, the phone page): see the RideTube README and [THIRD_PARTY_LICENSES](THIRD_PARTY_LICENSES).
+RideTube's author asks that it not be sold or bundled in a paid product; Kino keeps that wish.

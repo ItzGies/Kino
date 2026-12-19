@@ -1,0 +1,280 @@
+'use strict';
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Kino end to end on a computer: ytd.js + kino.js with fake Stremio addons (local HTTP), the real kinofetch.py and
+// ffmpeg, a fake ytdec, and a simulated BMW MediaPlayer that plays the audio files it is given at 10x speed (it reads
+// their length from the MP4, ticks, and stops at a file's end as the car's does).   node test/test_kino.js
+// Needs Node 18+, python3, ffmpeg and ffprobe on PATH.
+const assert = require('assert');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const net = require('net');
+const http = require('http');
+const cp = require('child_process');
+const ytdjs = require('../ytd.js');
+const kino = require('../kino.js');
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'kino-'));
+const media = path.join(tmp, 'media');
+const cache = path.join(tmp, 'cache');
+const srcGen = path.join(tmp, 'src-gen');
+const ytlog = path.join(tmp, 'ytdec.calls');
+[media, cache, srcGen].forEach((d) => fs.mkdirSync(d));
+['org_genivi_am_commandinterface_CommandControl.json', 'de_bmw_infotainment_entertainment_mediaplayer_MediaPlayer.json']
+    .forEach((f) => fs.writeFileSync(path.join(srcGen, f), JSON.stringify({ name: f })));
+process.env.FAKE_YTDEC_LOG = ytlog;
+const which = (x) => cp.execSync('command -v ' + x, { shell: '/bin/sh' }).toString().trim();   // (the fetcher's env has no PATH)
+const FF = process.env.KINO_FFMPEG || which('ffmpeg'), FP = process.env.KINO_FFPROBE || which('ffprobe'), PY = which('python3');
+const SPEED = 10;
+
+// ---- media: a 100 s movie the car can play, one it cannot (4:4:4)
+cp.execFileSync(FF, ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc2=size=640x360:rate=24', '-f', 'lavfi', '-i', 'sine=frequency=440:sample_rate=48000',
+    '-t', '100', '-c:v', 'libx264', '-preset', 'ultrafast', '-g', '48', '-pix_fmt', 'yuv420p', '-c:a', 'ac3', '-b:a', '192k', path.join(media, 'movie.mkv')]);
+cp.execFileSync(FF, ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc2=size=640x360:rate=24', '-t', '4', '-c:v', 'libx264', '-pix_fmt', 'yuv444p', '-an', path.join(media, 'bad.mkv')]);
+
+// ---- fake addons + media, one local server: /a/... a catalog+meta addon, /s/... a stream addon, /m/<file> with Range
+let port = 0, streamAsks = 0;
+const metas = {
+    movie: [{ id: 'tt0000001', type: 'movie', name: 'Test Movie', releaseInfo: '2024', genres: ['Drama'], imdbRating: '7.1', runtime: '100 min', background: 'https://example.invalid/b1.jpg' }],
+    series: [{ id: 'tt0000002', type: 'series', name: 'Test Show', releaseInfo: '2020-', poster: 'https://example.invalid/p2.jpg' }]
+};
+const server = http.createServer((req, res) => {
+    const u = req.url;
+    const json = (o) => { res.writeHead(200, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(o)); };
+    if (u === '/a/manifest.json') return json({ id: 'test.catalog', name: 'Test catalog', version: '1.0.0', types: ['movie', 'series'], idPrefixes: ['tt'], resources: ['catalog', 'meta'],
+        catalogs: [{ type: 'movie', id: 'top', name: 'Popular', extra: [{ name: 'search' }, { name: 'skip' }] }, { type: 'series', id: 'top', name: 'Popular', extra: [{ name: 'search' }] },
+            { type: 'movie', id: 'year', name: 'New', extra: [{ name: 'genre', isRequired: true }] }] });
+    if (/^\/a\/catalog\/(movie|series)\/top\.json$/.test(u)) return json({ metas: metas[u.split('/')[3]] });
+    if (/^\/a\/catalog\/(movie|series)\/top\/search=/.test(u)) return json({ metas: metas[u.split('/')[3]] });
+    if (u === '/a/meta/series/tt0000002.json') return json({ meta: Object.assign({}, metas.series[0], { videos: [
+        { id: 'tt0000002:1:2', season: 1, episode: 2, name: 'Two', released: '2020-01-08T00:00:00.000Z' },
+        { id: 'tt0000002:0:1', season: 0, episode: 1, name: 'Special', released: '2019-12-01T00:00:00.000Z' },
+        { id: 'tt0000002:1:1', season: 1, episode: 1, name: 'One', released: '2020-01-01T00:00:00.000Z', thumbnail: 'https://example.invalid/e1.jpg' },
+        { id: 'tt0000002:9:9', season: 9, episode: 9, name: 'Future', released: '2099-01-01T00:00:00.000Z' }] }) });
+    if (u === '/s/manifest.json') return json({ id: 'test.streams', name: 'Test streams', version: '1.0.0', types: ['movie', 'series'], idPrefixes: ['tt'], resources: [{ name: 'stream', types: ['movie', 'series'], idPrefixes: ['tt'] }], catalogs: [] });
+    if (/^\/s\/stream\//.test(u)) {
+        streamAsks++;
+        const m = 'http://127.0.0.1:' + port + '/m/';
+        return json({ streams: [
+            { name: 'Test 4K', title: 'Test.Movie.2160p.HDR.HEVC.mkv', url: m + 'movie.mkv' },
+            { name: 'Test 1080p', title: 'Test.Movie.1080p.BluRay.x264.mkv', url: m + 'bad.mkv' },
+            { name: 'Test 1080p', title: 'Test.Movie.1080p.x264.mkv 💾 0.1 GB', url: m + 'movie.mkv' },
+            { name: 'Torrent', title: 'Test.Movie.720p.x264', infoHash: 'abcd' }] });
+    }
+    const mm = /^\/m\/([\w.]+)$/.exec(u);
+    if (mm && fs.existsSync(path.join(media, mm[1]))) {
+        const f = path.join(media, mm[1]), size = fs.statSync(f).size;
+        const r = /bytes=(\d+)-(\d*)/.exec(req.headers.range || '');
+        const s = r ? Number(r[1]) : 0, e = r && r[2] ? Math.min(Number(r[2]), size - 1) : size - 1;
+        res.writeHead(r ? 206 : 200, Object.assign({ 'Accept-Ranges': 'bytes', 'Content-Length': e - s + 1, 'Content-Type': 'video/x-matroska' }, r ? { 'Content-Range': 'bytes ' + s + '-' + e + '/' + size } : {}));
+        if (req.method === 'HEAD') return res.end();
+        return fs.createReadStream(f, { start: s, end: e }).pipe(res).on('error', () => undefined);
+    }
+    res.writeHead(404); return res.end();
+});
+
+// ---- a simulated MediaPlayer (and CommandControl) over the fake someip
+function mp4Ms(file) {
+    const b = fs.readFileSync(file), i = b.indexOf('mvhd');
+    return Math.round(b.readUInt32BE(i + 20) * 1000 / b.readUInt32BE(i + 16));
+}
+const P = { file: null, dur: 0, pos: 0, playing: false, files: [], seeks: [] };
+const subs = {};
+let conns = [], nextConn = 20;
+const emitState = (s) => setImmediate(() => subs.playerState && subs.playerState(s));
+setInterval(() => {
+    if (!P.playing || !subs.currentItemTime) return;
+    P.pos = Math.min(P.dur, P.pos + 50 * SPEED);
+    subs.currentItemTime({ elapsed: P.pos, total: P.dur });
+    if (P.pos >= P.dur) { P.playing = false; emitState('PLAYER_STATE_STOP'); }
+}, 50).unref();
+const someip = {
+    buildProxy: async () => ({
+        init: async () => {},
+        isAvailable: async () => true,
+        subscribe: (s) => { subs[s.name] = s.onReceive; },
+        getValue: async () => conns.slice(),
+        callMethod: async (m, a) => {
+            if (m === 'connect') { const id = nextConn++; conns.push({ mainConnectionID: id, sourceID: a.sourceID }); return { mainConnectionID: id, amError: 'E_OK' }; }
+            if (m === 'disconnect') { conns = conns.filter((c) => c.mainConnectionID !== a.mainConnectionID); P.playing = false; return { amError: 'E_OK' }; }
+            if (m === 'playFile') {
+                P.file = a.path; P.dur = mp4Ms(a.path); P.pos = 0; P.playing = true;
+                P.files.push({ name: path.basename(a.path), dur: P.dur });
+                emitState('PLAYER_STATE_PLAY');
+                return { EntError: 'OK' };
+            }
+            if (m === 'setTime') { P.pos = Math.min(P.dur, a.newTimeElapsed); P.seeks.push(a.newTimeElapsed); return { EntError: 'OK' }; }
+            if (m === 'sendButtonEvent') {
+                if (a.button === 'STOP') { P.playing = false; emitState('PLAYER_STATE_STOP'); }
+                if (a.button === 'PLAY' && P.file) { P.playing = true; emitState('PLAYER_STATE_PLAY'); }
+                return { EntError: 'OK' };
+            }
+            return { EntError: 'OK' };
+        }
+    })
+};
+
+function client(sock) {
+    return new Promise((resolve) => {
+        const c = net.connect(sock, () => resolve(c));
+        c.evs = [];
+        let buf = '';
+        c.on('data', (d) => { buf += d; let i; while ((i = buf.indexOf('\n')) >= 0) { c.evs.push(JSON.parse(buf.slice(0, i))); buf = buf.slice(i + 1); } });
+        c.send = (o) => c.write(JSON.stringify(o) + '\n');
+        c.waitFor = async (pred, ms) => {
+            const end = Date.now() + (ms || 5000);
+            for (;;) {
+                const e = c.evs.find(pred);
+                if (e) return e;
+                if (Date.now() > end) throw new Error('timeout; last events ' + JSON.stringify(c.evs.slice(-4)).slice(0, 600));
+                await sleep(25);
+            }
+        };
+        c.clear = () => { c.evs.length = 0; };
+    });
+}
+
+const results = [];
+async function t(name, fn) {
+    try { await fn(); results.push('ok   ' + name); } catch (e) { results.push('FAIL ' + name + '\n' + (e.stack || e)); }
+}
+
+async function main() {
+    await new Promise((r) => server.listen(0, '127.0.0.1', r));
+    port = server.address().port;
+    const stateDir = path.join(tmp, 'state');
+    fs.mkdirSync(stateDir);
+    fs.writeFileSync(path.join(stateDir, 'kino-addons.json'), JSON.stringify([{ url: 'http://127.0.0.1:' + port + '/a/manifest.json' }, { url: 'http://127.0.0.1:' + port + '/s/manifest.json' }]));
+    const logs = [];
+    const d = new ytdjs.Daemon({
+        someip: someip, srcGen: srcGen, ytdec: path.join(__dirname, 'fake_ytdec.js'), cacheDir: cache, logDir: tmp, sock: path.join(tmp, 'ctl.sock'),
+        watchdogMs: 4000, stateDir: stateDir, noSetuid: true, spare: false, resume: false, fetchRetryMs: [], ramDir: null,
+        streamAheadMs: 40000, streamBehindMs: 15000, minFreeMb: 1,
+        fetcher: [PY, '-I', path.join(__dirname, '..', 'kinofetch.py'), '--ffmpeg', FF, '--ffprobe', FP],
+        ytRequest: (m, u, h, b, to) => ytdjs.ytRequest(m, u, h, b, to),
+        log: (m) => { logs.push(m); if (process.env.KINO_LOG) console.log('  | ' + m); }
+    });
+    await d.start();
+    const c = await client(d.opts.sock);
+    c.send({ cmd: 'hello', app: '0.1.0', lang: 'en' });
+
+    await t('hello: the Kino caps, no YouTube ones', async () => {
+        const h = await c.waitFor((x) => x.ev === 'hello');
+        assert.ok(h.caps.indexOf('kino') >= 0 && h.caps.indexOf('related') >= 0);
+        assert.ok(h.caps.indexOf('download') < 0 && h.caps.indexOf('ask') < 0 && h.caps.indexOf('hist') < 0);
+        c.send({ cmd: 'auth_status' });
+        assert.strictEqual((await c.waitFor((x) => x.ev === 'auth')).state, 'signed_in');
+    });
+    let movie, show;
+    await t('feed home / subs: the catalogs without a required extra, as shelves; a series tile opens as a list', async () => {
+        c.send({ cmd: 'feed', which: 'home' });
+        const f = await c.waitFor((x) => x.ev === 'feed' && x.which === 'home');
+        assert.deepStrictEqual(f.shelves.map((s) => s.title), ['Popular \u00b7 Test catalog']);
+        movie = f.shelves[0].items[0];
+        assert.strictEqual(movie.title, 'Test Movie');
+        assert.ok(/^[A-Za-z0-9_-]{11}$/.test(movie.id), 'an 11-character key');
+        assert.strictEqual(movie.duration_s, 6000);
+        assert.deepStrictEqual(movie.meta, ['\u2605 7.1']);
+        assert.strictEqual(movie.channel, '2024 \u00b7 Drama');
+        c.send({ cmd: 'feed', which: 'subs' });
+        show = (await c.waitFor((x) => x.ev === 'feed' && x.which === 'subs')).items[0];
+        assert.strictEqual(show.pl, true);
+    });
+    await t('search: every catalog that searches, interleaved', async () => {
+        c.send({ cmd: 'search', q: 'test' });
+        const r = await c.waitFor((x) => x.ev === 'results');
+        assert.deepStrictEqual(r.items.map((i) => i.title), ['Test Movie', 'Test Show']);
+    });
+    let eps;
+    await t('playlist: a series\' episodes in order, specials last, none not out yet; related: the next ones', async () => {
+        c.send({ cmd: 'playlist', id: show.id });
+        const p = await c.waitFor((x) => x.ev === 'playlist' && x.id === show.id);
+        eps = p.items;
+        assert.deepStrictEqual(eps.map((e) => e.title), ['S1 E1 \u00b7 One', 'S1 E2 \u00b7 Two', 'Special 1 \u00b7 Special']);
+        c.send({ cmd: 'related', id: eps[0].id });
+        const rel = await c.waitFor((x) => x.ev === 'related' && x.id === eps[0].id);
+        assert.deepStrictEqual(rel.items.map((e) => e.title), ['S1 E2 \u00b7 Two', 'Special 1 \u00b7 Special']);
+        assert.strictEqual(d.kino.keys[eps[0].id].img, 'https://example.invalid/e1.jpg');
+        assert.strictEqual(d.kino.keys[eps[1].id].img, 'https://images.metahub.space/background/medium/tt0000002/img', 'no still: the series\' picture');
+    });
+    await t('play: 4K/HEVC and torrents left out; the 1080p file the car cannot decode -> the 720p one; rolls of audio; ends', async () => {
+        c.clear();
+        P.files.length = 0;
+        c.send({ cmd: 'play', id: movie.id, rect: '1280x720', quality: '1080' });
+        await c.waitFor((x) => x.ev === 'state' && x.state === 'playing', 30000);
+        assert.ok(logs.some((l) => /kino: stream 1 of 2 unsupported: video format yuv444p/.test(l)), 'the 1080p one was refused');
+        const st = await c.waitFor((x) => x.ev === 'state' && (x.state === 'idle' || x.state === 'ended' || x.state === 'error'), 60000);
+        assert.notStrictEqual(st.state, 'error', JSON.stringify(st));
+        const names = P.files.map((f) => f.name + ':' + f.dur);
+        assert.ok(P.files.filter((f) => f.name === 'audio.head.m4a').length >= 2, 'at least two rolls: ' + names);
+        assert.ok(P.files.some((f) => f.name === 'audio.m4a' && Math.abs(f.dur - 100000) < 200) || P.files[P.files.length - 1].dur > 95000, 'the last file reaches the end: ' + names);
+        assert.ok(logs.some((l) => /^audio: roll at /.test(l)), 'switched to a newer roll while playing');
+        assert.ok(!logs.some((l) => /fault|TypeError|ReferenceError/.test(l)), logs.filter((l) => /fault|Error/.test(l)).join('\n'));
+    });
+    await t('a seek far ahead: the file again from there, the sound waits, then plays on from the new roll', async () => {
+        c.clear();
+        P.files.length = 0;
+        P.seeks.length = 0;
+        c.send({ cmd: 'play', id: movie.id, rect: '1280x720', quality: '720' });
+        await c.waitFor((x) => x.ev === 'state' && x.state === 'playing', 30000);
+        await sleep(800);
+        c.send({ cmd: 'seek', ms: 80000 });
+        await sleep(200);
+        assert.ok(logs.some((l) => /kino: seek ahead to 80000/.test(l)), 'restarted');
+        await c.waitFor((x) => x.ev === 'state' && x.state === 'playing' && !x.buffering && c.evs.indexOf(x) > 0 && P.pos >= 80000, 30000);
+        assert.ok(P.seeks.some((s) => s >= 79000 && s <= 81000), 'the player was set to the seek: ' + P.seeks);
+        const st = await c.waitFor((x) => x.ev === 'state' && (x.state === 'idle' || x.state === 'ended' || x.state === 'error'), 60000);
+        assert.notStrictEqual(st.state, 'error', JSON.stringify(st));
+    });
+    await t('Library and My series: what was played here', async () => {
+        c.send({ cmd: 'feed', which: 'hist' });
+        const f = await c.waitFor((x) => x.ev === 'feed' && x.which === 'hist');
+        assert.deepStrictEqual(f.items.map((i) => i.title), ['Test Movie']);
+    });
+    await t('addons: listed, moved, removed (a catalog addon always stays)', async () => {
+        c.send({ cmd: 'addons' });
+        const a = await c.waitFor((x) => x.ev === 'addons');
+        assert.deepStrictEqual(a.items.map((x) => x.name), ['Test catalog', 'Test streams']);
+        c.clear();
+        c.send({ cmd: 'addon_move', i: 1, by: -1 });
+        assert.deepStrictEqual((await c.waitFor((x) => x.ev === 'addons')).items.map((x) => x.name), ['Test streams', 'Test catalog']);
+        c.clear();
+        c.send({ cmd: 'addon_add', url: 'http://evil.example/manifest.json' });
+        assert.ok(/https/.test((await c.waitFor((x) => x.ev === 'error' && x.cmd === 'addon_add')).msg));
+    });
+    await t('unit: ranking, BAD_RE, subtitles parser, offers', async () => {
+        const s = (name, title, extra) => Object.assign({ name: name, title: title, url: 'https://x/y' }, extra || {});
+        assert.strictEqual(kino.score(s('A', 'Movie.2160p.HEVC'), 720, 0), null);
+        assert.strictEqual(kino.score(s('A', 'Movie.1080p.10bit.x264'), 720, 0), null);
+        assert.strictEqual(kino.score({ name: 'T', infoHash: 'ab' }, 720, 0), null);
+        assert.ok(kino.score(s('A', 'Movie.720p.x264'), 720, 0) > kino.score(s('A', 'Movie.1080p.x264'), 720, 0), '720 at 720');
+        assert.ok(kino.score(s('A', 'Movie.1080p.x264'), 1080, 0) > kino.score(s('A', 'Movie.720p.x264'), 1080, 0), '1080 at 1080');
+        assert.ok(kino.score(s('A', 'Movie.720p.x264 💾 1.2 GB'), 720, 0) > kino.score(s('A', 'Movie.720p.x264 💾 9 GB'), 720, 0), 'smaller');
+        assert.ok(kino.score(s('A', 'Movie.720p.CAM'), 720, 0) < kino.score(s('A', 'Movie.480p.x264'), 720, 0), 'no cams');
+        assert.deepStrictEqual(kino.parseSubs('1\n00:00:01,500 --> 00:00:03,000\n<i>Hello</i>\nthere\n\n2\n00:01:00.000 --> 00:01:02.250\nBye\n'),
+            [[1500, 3000, 'Hello\nthere'], [60000, 62250, 'Bye']]);
+        assert.ok(kino.offers({ resources: ['stream'], types: ['movie'], idPrefixes: ['tt'] }, 'stream', 'movie', 'tt1'));
+        assert.ok(!kino.offers({ resources: ['stream'], types: ['movie'], idPrefixes: ['tt'] }, 'stream', 'series', 'tt1'));
+        assert.ok(!kino.offers({ resources: [{ name: 'stream', types: ['movie'], idPrefixes: ['kitsu'] }], types: ['movie'] }, 'stream', 'movie', 'tt1'));
+    });
+    await t('thumb.js --url: a poster sits on a dark band, a wide picture fills the tile', async () => {
+        const { thumbRgba } = require('../thumb.js');
+        const enc = (w, h) => cp.execFileSync(FF, ['-v', 'error', '-f', 'lavfi', '-i', 'color=c=red:s=' + w + 'x' + h, '-frames:v', '1', '-f', 'mjpeg', '-']);
+        const tall = thumbRgba(enc(200, 300), 320, 180, true);
+        assert.strictEqual(tall[0], 20, 'the band at the left edge');
+        assert.ok(tall[(90 * 320 + 160) * 4] > 200, 'red in the middle');
+        const wide = thumbRgba(enc(640, 360), 320, 180, true);
+        assert.ok(wide[0] > 200, 'filled');
+    });
+
+    console.log(results.join('\n'));
+    c.destroy();
+    await d.close();
+    server.close();
+    const failed = results.filter((r) => r.indexOf('FAIL') === 0).length;
+    if (failed && !process.env.KINO_LOG) console.log('\nlast log lines:\n' + logs.slice(-40).join('\n'));
+    console.log(failed ? failed + ' failed' : 'all passed');
+    process.exit(failed ? 1 : 0);
+}
+main().catch((e) => { console.error(e); process.exit(1); });

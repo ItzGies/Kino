@@ -1,0 +1,41 @@
+{
+  "id": "kn-ffmpeg",
+  "kind": "tool",
+  "version": "6.0.1",
+  "license": "GPL-3.0-or-later",
+  "title": "FFmpeg for Kino",
+  "description": "A static x86-64 FFmpeg 6.0.1 (John Van Sickle's build, GPL v3, gnutls): Kino's fetcher reads the http(s) file with it, copies the H.264 picture out of the MKV or MP4 and turns the sound into AAC for the car's player. Nothing runs on its own.",
+  "mguHmi": [
+    "ID7"
+  ],
+  "uninstallable": true,
+  "files": [
+    {
+      "path": "bin/ffmpeg",
+      "from": "build/ffmpeg",
+      "mode": "0755"
+    },
+    {
+      "path": "bin/ffprobe",
+      "from": "build/ffprobe",
+      "mode": "0755"
+    },
+    {
+      "path": "GPLv3.txt",
+      "from": "build/GPLv3.txt",
+      "mode": "0644"
+    },
+    {
+      "path": "readme.txt",
+      "from": "build/readme.txt",
+      "mode": "0644"
+    }
+  ],
+  "check": [
+    "check.sh"
+  ],
+  "units": [],
+  "enable": [],
+  "recmgr": [],
+  "restart": []
+}
