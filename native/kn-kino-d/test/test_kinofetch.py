@@ -189,7 +189,7 @@ def main():
             stream = next(e for e in evs if e['ev'] == 'stream')
             ok(code == 0 and 58000 <= stream['from_ms'] <= 60000, f'resume: stream from {stream["from_ms"]} (exit {code}) {err[-200:]}')
             heads = [e for e in evs if e['ev'] == 'audio_head']
-            ok(heads and heads[0]['ms'] >= 60000 + 25000, f'resume: first roll to {heads and heads[0]["ms"]}')
+            ok(heads and heads[0]['ms'] >= 60000 + 5000, f'resume: first roll to {heads and heads[0]["ms"]}')
             ok(heads and heads[0]['from_ms'] >= 55000, f'resume: real sound from {heads and heads[0]["from_ms"]}')
             h = os.path.join(d, 'audio.head.m4a')
             ok(rms_at(h, 20) < 50, 'resume: silence at 20 s in the roll')
@@ -229,6 +229,10 @@ def main():
                 os.environ.pop('KINO_CA')
             finally:
                 hs.kill()
+
+            # 3d: a link that redirects (a debrid resolve link): followed once, ffprobe and ffmpeg go straight to the file
+            d, evs, code, err = run(t, 'r/movie.mkv', start_ms=120000)
+            ok(code == 0 and evs[-1]['ev'] == 'done' and 'link' in err and '(redirected)' in err, f'a redirecting link: followed once (exit {code}) {err[-200:]}')
 
             # 4: a file the car cannot decode
             d, evs, code, err = run(t, 'bad.mkv')

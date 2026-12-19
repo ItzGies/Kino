@@ -31,3 +31,13 @@ First version, forked from RideTube (app 0.7.4, jap-ridetube-d 0.5.15; its histo
 - The picture no longer breaks up into blocks: frames were checked for repeats by their display time, which drops
   every B-frame (shown earlier than the frame decoded before it). They are checked by their decoding time now. The
   tests use a movie with B-frames.
+
+## kn-kino-d 0.1.4: faster starts
+
+- Playback starts once 8 s of sound is in (was 30 s): a 1080p episode needs a few MB before it plays, not 20-30 MB.
+- A link that redirects (a debrid "resolve" link) is followed once; FFmpeg's probe and the playback go straight to the
+  file instead of resolving it twice.
+- FFmpeg reads at most 2 MB to learn the streams (was 5 MB).
+- A slow stream addon no longer holds the play: 1.5 s after the first addon answers with something playable.
+- While an episode plays, the next one's streams are looked up, so Up next starts sooner.
+- The player shows "Preparing" at once; the log says how long the addons, the link, the probe and the first sound took.

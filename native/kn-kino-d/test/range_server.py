@@ -23,6 +23,12 @@ class H(http.server.BaseHTTPRequestHandler):
         self.serve(True)
 
     def serve(self, body):
+        if self.path.startswith('/r/'):   # a resolve link: 302 to the file
+            self.send_response(302)
+            self.send_header('Location', '/' + self.path[3:])
+            self.send_header('Content-Length', '0')
+            self.end_headers()
+            return
         p = os.path.join(ROOT, os.path.basename(self.path.split('?')[0]))
         if not os.path.isfile(p):
             self.send_response(404)

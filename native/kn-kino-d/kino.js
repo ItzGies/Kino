@@ -300,10 +300,15 @@ Kino.prototype.related = async function (id) {
         return this.d.emit({ ev: 'related', id: id, items: i >= 0 ? eps.slice(i + 1, i + 11) : [] });
     } catch (x) { return this.d.emit({ ev: 'related', id: id, error: 'related offline' }); }
 };
-// the http(s) streams for a movie or an episode, best first: [{url, headers, label}]
+// the http(s) streams for a movie or an episode, best first: [{url, headers, label}]. Every stream addon is asked at
+// once; once one has answered with something playable, the slower ones get STREAMS_GRACE_MS more, not the whole
+// REQ_MS (a slow addon no longer holds every play). Their answers are kept STREAMS_MS (a quality change, a replay).
+const STREAMS_GRACE_MS = 1500;
 Kino.prototype.streams = async function (e, height) {
-    const as = await this.manifests(), all = [];
-    await Promise.all(as.map(async (a, order) => {
+    const as = await this.manifests(), all = [], t0 = Date.now();
+    let early = null;
+    const grace = new Promise((r) => { early = r; });
+    const asked = Promise.all(as.map(async (a, order) => {
         if (!offers(a.manifest, 'stream', e.type, e.sid)) return;
         try {
             const j = await this.get(baseOf(a.url) + '/stream/' + encodeURIComponent(e.type) + '/' + encodeURIComponent(e.sid) + '.json', STREAMS_MS);
@@ -313,10 +318,19 @@ Kino.prototype.streams = async function (e, height) {
                 const px = s.behaviorHints && s.behaviorHints.proxyHeaders && s.behaviorHints.proxyHeaders.request;
                 all.push({ sc: sc, url: s.url, headers: px && typeof px === 'object' ? px : {}, label: str((s.name || '') + ' ' + (s.title || s.description || ''), 120), addon: str(a.manifest.name, 40) });
             });
+            if (all.length) setTimeout(early, STREAMS_GRACE_MS);
         } catch (x) { this.log('kino: streams from ' + str(a.manifest.name, 40) + ': ' + x.message); }
     }));
-    all.sort((x, y) => y.sc - x.sc);
-    return all.slice(0, CANDS);
+    await Promise.race([asked, grace]);
+    const got = all.slice().sort((x, y) => y.sc - x.sc);
+    this.log('kino: streams in ' + (Date.now() - t0) + ' ms');
+    return got.slice(0, CANDS);
+};
+// Up next: the next episode's streams asked while this one plays (kept STREAMS_MS), so it starts without that wait
+Kino.prototype.prefetchNext = function (id, height) {
+    const e = this.keys[id], list = e && e.t === 'ep' ? this.episodes[e.series] : null;
+    const i = list ? list.indexOf(id) : -1, next = i >= 0 ? this.keys[list[i + 1]] : null;
+    if (next) this.streams(next, height).catch(() => undefined);
 };
 Kino.prototype.subtitles = async function (e, hl) {
     const as = await this.manifests(), want = [LANG3[hl] || hl, hl];
@@ -459,6 +473,8 @@ function install(Daemon, Account, h) {
         if (!e || (e.t !== 'movie' && e.t !== 'ep')) return this.emit({ ev: 'error', msg: 'not playable' });
         const height = h.qualityHeight(quality, h.readJson(this.opts.leaseFile));
         const ask = this.kinoAsk = {};
+        // the player shows "Preparing" at once, while the addons are asked (the daemon's own state follows)
+        if (!restore) this.emit({ ev: 'state', state: 'preparing', pct: 0, id: id, title: e.label || e.name, buffering: false });
         let cands;
         try { cands = await k.streams(e, height); } catch (x) { cands = []; }
         if (this.kinoAsk !== ask) return undefined;   // another play meanwhile
@@ -468,7 +484,12 @@ function install(Daemon, Account, h) {
         }
         this.log('kino: ' + cands.length + ' streams for ' + id + ' at ' + height + 'p; first from ' + cands[0].addon);
         this.kinoSrc = { id: id, cands: cands, i: 0, title: e.label || e.name, lang: this.hl };
-        return play.call(this, id, rect, fill, at, quality, skip, restore, noUpscale, next, subs);
+        const r = play.call(this, id, rect, fill, at, quality, skip, restore, noUpscale, next, subs);
+        if (e.t === 'ep') {   // the episode list too (a play from Library or Continue watching never opened it)
+            const go = () => k.prefetchNext(id, height);
+            setTimeout(() => (k.episodes[e.series] ? go() : k.episodeItems(e.series).then(go, () => undefined)), 20000);
+        }
+        return r;
     };
     // the source goes to kinofetch.py on its stdin (first line), never through a file or the log
     const spawnJob = P.spawnJob;

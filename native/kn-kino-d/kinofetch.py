@@ -50,12 +50,14 @@ UA = 'Mozilla/5.0 (X11; Linux x86_64) Kino/0.1'
 CA = os.environ.get('KINO_CA', '/var/opt/mgu-python/current/ssl/cacert.pem')   # mgu-python's CA bundle: ffmpeg checks https certificates with it
 SR, CH, ABR = 48000, 2, '128k'           # the audio the car gets: AAC-LC 48 kHz stereo
 SPF = 1024                               # AAC samples a frame
-HEAD_MS = 30000          # audio.head.m4a first once this much sound past the start is in
+HEAD_MS = 8000           # audio.head.m4a first once this much sound past the start is in (a fast start; the next roll follows)
 ROLL_LEAD_MS = 90000     # a new roll once playback is this close to the last one's end ...
 ROLL_MIN_MS = 30000      # ... and it would add at least this much
 KEEP_BEHIND_MS = 120000  # a roll keeps this much real sound behind playback (seeks back); before it: silence
 CHUNK_SAMPLES = 256      # MP4 chunk size (stsc), samples
 MAX_W, MAX_H = 1920, 1088
+# FFmpeg reads at most this much to learn the streams (MKV and MP4 headers say it all; the default 5 MB costs seconds)
+PROBE_OPTS = ['-probesize', '2000000', '-analyzeduration', '4000000']
 TRIM_MIN = 1 << 20
 MIN_FREE = 256 << 20
 RAM_FLOOR = 24 << 20
@@ -354,6 +356,59 @@ class Bridge:
 
 
 # ---------------------------------------------------------------- probe: can the car play it?
+def resolve_final(url, headers, bridge, hops=5, timeout=15):
+    """The address a link ends at after its redirects (a debrid "resolve" link answers 302 to its file server): asked once
+    here, so ffprobe and ffmpeg (and each reconnect) go straight there instead of resolving it again. Any trouble: the
+    link as it was (FFmpeg follows redirects itself)."""
+    import ssl
+    import urllib.parse
+    at = url
+    try:
+        for _ in range(hops):
+            u = urllib.parse.urlsplit(at)
+            if u.scheme not in ('http', 'https') or not u.hostname:
+                return at
+            port = u.port or (443 if u.scheme == 'https' else 80)
+            so = bridge.connect(u.hostname, port, timeout)
+            try:
+                so.settimeout(timeout)
+                if u.scheme == 'https':
+                    if os.path.isfile(CA):
+                        ctx = ssl.create_default_context(cafile=CA)
+                    else:   # as FFmpeg without the car's CA bundle (tests)
+                        ctx = ssl.create_default_context()
+                        ctx.check_hostname = False
+                        ctx.verify_mode = ssl.CERT_NONE
+                    so = ctx.wrap_socket(so, server_hostname=u.hostname)
+                path = (u.path or '/') + ('?' + u.query if u.query else '')
+                extra = ''.join(f'{k}: {v}\r\n' for k, v in (headers or {}).items()
+                                if re.match(r'^[A-Za-z0-9-]{1,64}$', str(k)) and '\r' not in str(v) and '\n' not in str(v))
+                so.sendall(f'GET {path} HTTP/1.1\r\nHost: {u.netloc}\r\nUser-Agent: {UA}\r\nRange: bytes=0-0\r\n'
+                           f'{extra}Connection: close\r\n\r\n'.encode())
+                head = b''
+                while b'\r\n\r\n' not in head and len(head) < 65536:
+                    d = so.recv(4096)
+                    if not d:
+                        break
+                    head += d
+            finally:
+                so.close()
+            m = re.match(rb'HTTP/1\.[01] (\d{3})', head)
+            if not m:
+                return url
+            code = int(m.group(1))
+            if code in (301, 302, 303, 307, 308):
+                loc = re.search(rb'\r\nlocation:\s*(\S+)', head, re.I)
+                if not loc:
+                    return url
+                at = urllib.parse.urljoin(at, loc.group(1).decode('latin1'))
+                continue
+            return at if code in (200, 206) else url
+    except (OSError, ValueError):
+        return url
+    return url
+
+
 def via(bridge):
     return ['-http_proxy', bridge.url] if bridge is not None else []
 
@@ -370,7 +425,7 @@ def ff_headers(headers):
 
 def probe(ffprobe, url, headers, timeout=45, bridge=None):
     cmd = [ffprobe, '-v', 'error', '-print_format', 'json', '-show_format', '-show_streams', '-show_chapters',
-           '-user_agent', UA, '-rw_timeout', '20000000'] + tls_opts() + via(bridge) + ff_headers(headers) + [url]
+           '-user_agent', UA, '-rw_timeout', '20000000'] + PROBE_OPTS + tls_opts() + via(bridge) + ff_headers(headers) + [url]
     try:
         r = subprocess.run(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=timeout)
     except subprocess.TimeoutExpired:
@@ -883,7 +938,7 @@ class TSDemux:
 def ffmpeg_cmd(ffmpeg, url, headers, start_ms, vidx, aidx, audio, bridge=None):
     c = [ffmpeg, '-nostdin', '-hide_banner', '-loglevel', 'error', '-user_agent', UA,
          '-reconnect', '1', '-reconnect_streamed', '1', '-reconnect_on_network_error', '1', '-reconnect_delay_max', '15',
-         '-rw_timeout', '30000000'] + tls_opts() + via(bridge) + ff_headers(headers)
+         '-rw_timeout', '30000000'] + PROBE_OPTS + tls_opts() + via(bridge) + ff_headers(headers)
     if start_ms > 0:
         c += ['-ss', f'{start_ms / 1000:.3f}']
     c += ['-copyts', '-i', url, '-map', f'0:{vidx}', '-c:v', 'copy', '-bsf:v', 'h264_mp4toannexb']
@@ -938,6 +993,11 @@ def fetch(a):
     w = Window(*(a.stream or (360000, 45000)), play=a.start_ms)
     w.listen(sys.stdin)
     bridge = Bridge(a.lease or LEASE)
+    t0 = time.monotonic()
+    final = resolve_final(url, headers, bridge)
+    t_res = time.monotonic()
+    if final != url:
+        url = final   # (the redacting below covers this one too: it is the address FFmpeg names)
     try:
         info = None
         for k in range(3):
@@ -950,6 +1010,9 @@ def fetch(a):
                 emit(ev='net', ok=False, msg=str(e)[-200:])
                 time.sleep(2 + 3 * k)
         v, au = pick(info, lang)
+        t_probe = time.monotonic()
+        sys.stderr.write('kinofetch: link %d ms (%s), probe %d ms\n' % ((t_res - t0) * 1000, 'redirected' if final != src['url'] else 'direct',
+                                                                       (t_probe - t_res) * 1000))
     except Unsupported as e:
         fail(f'unsupported: {e}')
     except (OSError, ValueError) as e:
@@ -1032,6 +1095,7 @@ def fetch(a):
             if end >= roll.start_ms + HEAD_MS or (dur and end >= dur * 1000 - 1000):
                 n, ms, frm = roll.write('audio.head.m4a', w.play)
                 emit(ev='audio_head', ms=ms, bytes=n, from_ms=frm)
+                sys.stderr.write('kinofetch: first sound ready %d ms after the start (%d KB of video)\n' % ((time.monotonic() - t0) * 1000, st['pos'] >> 10))
             return
         if w.play >= roll.head_ms - ROLL_LEAD_MS and end >= max(roll.head_ms, w.play) + ROLL_MIN_MS:
             n, ms, frm = roll.write('audio.head.m4a', w.play)
