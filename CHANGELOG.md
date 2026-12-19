@@ -41,3 +41,15 @@ First version, forked from RideTube (app 0.7.4, jap-ridetube-d 0.5.15; its histo
 - A slow stream addon no longer holds the play: 1.5 s after the first addon answers with something playable.
 - While an episode plays, the next one's streams are looked up, so Up next starts sooner.
 - The player shows "Preparing" at once; the log says how long the addons, the link, the probe and the first sound took.
+
+## Kino app 0.2.0: its own look, Next episode
+
+- A look of its own: a blue-black night, a warm coral accent, teal focus, gold ratings; a new mark and rail icons
+  (clapperboard, screen, bookmark); tiles with the rating in gold, a Series badge and a slimmer progress bar; shelf
+  titles with a coral bar; rounded-square player controls round a coral Play.
+- Movies and Series open on a featured title: its picture, the rating, and Play (or Episodes for a series).
+- Next episode: from where an episode's credits start (a chapter named so, else the last 12 %, 3 min at most) a coral
+  Next episode button shows over the picture, also while the controls are hidden, and in the driving view; a press
+  plays the next episode at once.
+- Episode lists count episodes; Series shows no YouTube channel row.
+- kit/tools/preview_kino.js draws the screens to PNG files from a demo service.

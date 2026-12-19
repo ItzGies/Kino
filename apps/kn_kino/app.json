@@ -2,7 +2,7 @@
   "id": "kn_kino",
   "title": "Kino",
   "description": "Movies and series in the car, from Stremio addons (Cinemeta's catalogs built in; add stream addons from the phone page): the sound through the car's media player, the picture only while parked (a podcast view while driving). Needs the kn-kino-d tool.",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "license": "GPL-3.0-or-later",
   "vendor": "custom",
   "loggingId": "OAK7",
@@ -46,7 +46,7 @@
       "title": "Kino",
       "hmi": false,
       "fill": true,
-      "bg": "#0f0f0f",
+      "bg": "#0b0f17",
       "buttons": [
         [
           "BTN_PLAY",

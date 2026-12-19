@@ -117,7 +117,6 @@
   "Resumed at {time}": "Reprise à {time}",
   "Start over": "Recommencer",
   "Live videos can't be played yet": "Les directs ne sont pas encore lisibles",
-  "LIVE": "LIVE",
   "12 V battery at {soc} % - paused. Start the car to keep watching": "Batterie 12 V à {soc} % - en pause. Démarrez la voiture pour continuer",
   "12 V battery at {soc} % - it pauses at {limit} %": "Batterie 12 V à {soc} % - pause à {limit} %",
   "Skipped": "Passé",
@@ -236,6 +235,5 @@
   "Series": "Séries",
   "My series": "Mes séries",
   "Episodes": "Épisodes",
-  "Addons": "Extensions",
-  "Mine": "Mes séries"
+  "Addons": "Extensions"
 }

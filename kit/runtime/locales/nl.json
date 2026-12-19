@@ -117,7 +117,6 @@
   "Resumed at {time}": "Verder vanaf {time}",
   "Start over": "Vanaf begin",
   "Live videos can't be played yet": "Livevideo's afspelen kan nog niet",
-  "LIVE": "LIVE",
   "12 V battery at {soc} % - paused. Start the car to keep watching": "12 V-accu op {soc} % - gepauzeerd. Start de auto om verder te kijken",
   "12 V battery at {soc} % - it pauses at {limit} %": "12 V-accu op {soc} % - pauze bij {limit} %",
   "Skipped": "Overgeslagen",
@@ -235,6 +234,5 @@
   "Series": "Series",
   "My series": "Mijn series",
   "Episodes": "Afleveringen",
-  "Addons": "Add-ons",
-  "Mine": "Mijn"
+  "Addons": "Add-ons"
 }

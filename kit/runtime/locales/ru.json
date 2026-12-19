@@ -117,7 +117,6 @@
   "Resumed at {time}": "Продолжено с {time}",
   "Start over": "Сначала",
   "Live videos can't be played yet": "Прямые эфиры пока не воспроизводятся",
-  "LIVE": "ЭФИР",
   "12 V battery at {soc} % - paused. Start the car to keep watching": "АКБ 12 В: {soc} % — пауза. Заведите машину, чтобы смотреть дальше",
   "12 V battery at {soc} % - it pauses at {limit} %": "АКБ 12 В: {soc} % — пауза при {limit} %",
   "Skipped": "Пропущено:",
@@ -235,6 +234,5 @@
   "Series": "Сериалы",
   "My series": "Мои сериалы",
   "Episodes": "Серии",
-  "Addons": "Дополнения",
-  "Mine": "Мои"
+  "Addons": "Дополнения"
 }

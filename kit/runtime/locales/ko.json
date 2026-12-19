@@ -117,7 +117,6 @@
   "Resumed at {time}": "{time}부터 이어서 재생",
   "Start over": "처음부터",
   "Live videos can't be played yet": "실시간 동영상은 아직 재생할 수 없습니다",
-  "LIVE": "실시간",
   "12 V battery at {soc} % - paused. Start the car to keep watching": "12 V 배터리 {soc} % - 일시정지했습니다. 계속 보려면 시동을 거세요",
   "12 V battery at {soc} % - it pauses at {limit} %": "12 V 배터리 {soc} % - {limit} %에서 일시정지합니다",
   "Skipped": "건너뜀",
@@ -236,6 +235,5 @@
   "Series": "시리즈",
   "My series": "내 시리즈",
   "Episodes": "에피소드",
-  "Addons": "애드온",
-  "Mine": "내 것"
+  "Addons": "애드온"
 }

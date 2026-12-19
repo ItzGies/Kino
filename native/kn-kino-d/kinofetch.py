@@ -1020,8 +1020,8 @@ def fetch(a):
     fmt = info.get('format') or {}
     dur = float(fmt.get('duration') or v.get('duration') or 0)
     base_ms = max(0, int(float(fmt.get('start_time') or 0) * 1000))
-    chapters = [{'start_s': round(float(c.get('start_time', 0)), 3), 'title': str((c.get('tags') or {}).get('title', ''))[:80]}
-                for c in (info.get('chapters') or [])][:100]
+    chapters = [[max(0, int(float(c.get('start_time', 0)) * 1000)), str((c.get('tags') or {}).get('title', ''))[:80]]
+                for c in (info.get('chapters') or [])][:100]   # [[start_ms, title]], as ytfetch.py's (the app's chapters)
     emit(ev='meta', title=title, duration_s=round(dur), chapters=chapters)
     bitrate = int(fmt.get('bit_rate') or 0) or (int(fmt.get('size') or 0) * 8 / dur if dur else 0)
     vdir, stored, punch, why = plan_store(a, d, bitrate)

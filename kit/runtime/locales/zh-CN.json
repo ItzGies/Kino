@@ -151,7 +151,6 @@
   "Resumed at {time}": "已从 {time} 继续播放",
   "Start over": "从头播放",
   "Live videos can't be played yet": "暂不支持播放直播视频",
-  "LIVE": "直播",
   "like & subscribe reminder": "点赞与订阅提醒",
   "Checking...": "正在检查...",
   "No result yet": "暂无结果",
@@ -258,6 +257,5 @@
   "Series": "剧集",
   "My series": "我的剧集",
   "Episodes": "剧集列表",
-  "Addons": "插件",
-  "Mine": "我的"
+  "Addons": "插件"
 }
