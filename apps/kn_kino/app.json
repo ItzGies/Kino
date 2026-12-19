@@ -2,7 +2,7 @@
   "id": "kn_kino",
   "title": "Kino",
   "description": "Movies and series in the car, from Stremio addons (Cinemeta's catalogs built in; add stream addons from the phone page): the sound through the car's media player, the picture only while parked (a podcast view while driving). Needs the kn-kino-d tool.",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "license": "GPL-3.0-or-later",
   "vendor": "custom",
   "loggingId": "OAK7",
@@ -103,11 +103,6 @@
         ],
         [
           "button",
-          "BTN_RESULTS",
-          "Results"
-        ],
-        [
-          "button",
           "BTN_HOME",
           "Movies"
         ],
@@ -125,16 +120,6 @@
           "button",
           "BTN_PL",
           "My series"
-        ],
-        [
-          "button",
-          "BTN_HIST",
-          "History"
-        ],
-        [
-          "button",
-          "BTN_LIB",
-          "Library"
         ],
         [
           "button",
@@ -168,23 +153,8 @@
         ],
         [
           "button",
-          "BTN_ACCOUNT",
-          "Sign in"
-        ],
-        [
-          "button",
-          "BTN_HEALTH",
-          "Health check"
-        ],
-        [
-          "button",
           "BTN_REMOTE",
           "Phone remote"
-        ],
-        [
-          "button",
-          "BTN_LOGS",
-          "Send logs to the developer"
         ],
         [
           "text",
@@ -260,7 +230,7 @@
     },
     {
       "key": "quality",
-      "label": "Stream quality: picks the stream nearest to this height (auto: 720p on Wi-Fi, 480p on phone data)",
+      "label": "Stream quality",
       "type": "choice",
       "default": "auto",
       "options": [
@@ -301,13 +271,13 @@
     },
     {
       "key": "video_driving",
-      "label": "Video while driving - at your own risk, only for a car coded for video in motion (passengers); takes effect once parked",
+      "label": "Video while driving (passengers only, car coded for it, at your own risk)",
       "type": "bool",
       "default": false
     },
     {
       "key": "store_proxy",
-      "label": "Use the MGU Store's proxy when one is set there (Settings → Proxy in the Store; off: direct)",
+      "label": "Use the MGU Store's proxy",
       "type": "bool",
       "default": false
     },

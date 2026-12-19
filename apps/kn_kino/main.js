@@ -251,12 +251,8 @@ mgu.run({
         SLOTS.forEach((b, i) => ui.onClick(b, () => search(slots()[i])));
         ui.onClick('BTN_NOW', () => { show('player'); ui.open('VIEW'); });
         ui.onClick('BTN_CLOSE', () => { closeVideo(); info(); });
-        ui.onClick('BTN_RESULTS', () => { show('results'); ui.open('VIEW'); });
         [['BTN_HOME', 'home'], ['BTN_SUBS', 'subs'], ['BTN_WL', 'wl'], ['BTN_PL', 'pl']].forEach(([b, m]) => ui.onClick(b, () => { show(m); ui.open('VIEW'); }));
         // 0.4.0 services (caps; labels() hides the entries otherwise): History; the health check, run on each press
-        ui.onClick('BTN_HIST', () => { if (model.can('hist')) { show('hist'); ui.open('VIEW'); } });
-        ui.onClick('BTN_LIB', () => { if (model.can('download')) { show('library'); ui.open('VIEW'); } });
-        ui.onClick('BTN_HEALTH', () => { if (model.can('health')) { model.runHealth(); show('health'); ui.open('VIEW'); } });
         // 0.4.3 (cap remote): the phone remote page; pressed again there where the HMI runs the screen (no button drawn): on / off
         ui.onClick('BTN_REMOTE', () => {
             if (!model.can('remote') || !remote) return;
@@ -274,16 +270,6 @@ mgu.run({
             model.askLogs();
             show('logs');
         }
-        ui.onClick('BTN_LOGS', () => { openLogs(); ui.open('VIEW'); });
-        // Sign in: the Home tab shows how (after a failed try, asks again). Sign out: pressed twice within 5 s
-        let signOutArmed = null;
-        ui.onClick('BTN_ACCOUNT', () => {
-            if (model.auth.state !== 'signed_in') { show(offlineSecs().length ? 'signin' : 'home'); model.authStart(true); ui.open('VIEW'); return; }
-            if (!signOutArmed) { signOutArmed = setTimeout(() => { signOutArmed = null; labels(); }, 5000); labels(); return; }
-            clearTimeout(signOutArmed); signOutArmed = null;
-            model.signOut();
-            labels();
-        });
         showSlots();
 
         function info() {
@@ -411,6 +397,7 @@ mgu.run({
         const subsShown = () => subsOn() && settings.get('subs_show') === true;
         const subsSetting = settings.schema.find((x) => x.key === 'subtitles') || {};
         subsSetting.hidden = true;
+        settings.schema.forEach((x) => { if (x.key === 'repeat' || x.key === 'fill') x.hidden = true; });   // (the player's buttons set them)
         // the player's Subtitles button shows or hides them; shown with the setting off, it turns the setting on too. The
         // setting switched on (button or sheet) during a play that started without them: the service fetches this video's
         // captions (cap subs_toggle, service 0.5.15)
@@ -488,8 +475,6 @@ mgu.run({
             if (rp !== lastRepeat) { lastRepeat = rp; ui.text('BTN_REPEAT', translate(rp)); }
             const l = mode === 'player' ? NAMES[browse] : model.active() ? 'Now playing' : 'Player';
             if (l !== lastList) { lastList = l; ui.text('BTN_LIST', translate(l)); }
-            const a = model.auth.state !== 'signed_in' ? 'Sign in' : signOutArmed ? 'Press again to sign out' : 'Sign out';
-            if (a !== lastAcct) { lastAcct = a; ui.text('BTN_ACCOUNT', translate(a)); }
         }
         ui.onClick('BTN_PLAY', () => model.toggle());
         ui.onClick('BTN_REPEAT', toggleRepeat);
@@ -836,7 +821,7 @@ mgu.run({
         const canPane = (m) => (m === 'ask' ? model.can('ask') || model.can('summary') : model.can('comments'));
         const paneShown = () => !!paneMode && mode === 'player' && !!model.id && canPane(paneMode) && !noVideo();
         function togglePane(m) { paneMode = paneMode === m ? null : m; paneTop = 0; }
-        let ovUntil = 0, qrUntil = 0, qrAt = 0;   // qrUntil: the On phone QR card shows until then; qrAt: the time it links to
+        let ovUntil = 0;
         function wake() { ovUntil = Date.now() + OVERLAY_MS; dirty = true; kick(); }
         // the overlay's -10 s / +10 s (#18): a tap (finger or controller press) seeks 10 s; held SKIP_HOLD_MS the
         // button turns into previous / next video, and letting go takes it. skipHold: {dir, armed, t} while held
@@ -863,7 +848,7 @@ mgu.run({
         };
         // it stays while there is no moving picture to look at
         const pinned = () => model.state !== 'playing' || !videoShown || noVideo() || !!askSeg() || !!scrub || !!model.resumedNow(Date.now()) || !!paneBody;   // (paneBody: the pane drawn in the last frame)
-        const overlay = () => pinned() || Date.now() < ovUntil || Date.now() < qrUntil;
+        const overlay = () => pinned() || Date.now() < ovUntil;
         // a tap beside the controls (no target): hides them
         if (ctx.onTap) ctx.onTap(() => { if (mode === 'player' && !pinned() && overlay()) { ovUntil = 0; dirty = true; } });
         // the controller pushed left in the player: back to the list it came from; pushed left at a channel's
@@ -1034,12 +1019,24 @@ mgu.run({
             ['addons', 'Addons', (cv, x, y, c) => {               // Kino: a puzzle piece
                 cv.roundRect(x - 16, y - 12, 32, 30, 5, c); cv.circle(x, y - 14, 7, c); cv.circle(x + 17, y + 3, 7, c);
             }, 'kino'],
+            ['settings', 'Settings', (cv, x, y, c, bg) => {       // a cog: eight teeth round a ring
+                for (let k = 0; k < 8; k++) { const a = k * Math.PI / 4, dx = Math.cos(a), dy = Math.sin(a);
+                    cv.quad([[x + dx * 11 - dy * 5, y + dy * 11 + dx * 5], [x + dx * 20 - dy * 4, y + dy * 20 + dx * 4], [x + dx * 20 + dy * 4, y + dy * 20 - dx * 4], [x + dx * 11 + dy * 5, y + dy * 11 - dx * 5]], c); }
+                cv.circle(x, y, 15, c); cv.circle(x, y, 6, bg);
+            }, 'kino'],
         ];
         // pages of later packages: mode -> draw(cv), dispatched by render
         const PAGES = {};
         // while something plays: back to the player (the bar's Now playing, where the kit runs the screen)
         const PLAYING = ['player', 'Playing', (cv, x, y, c) => { [10, 20, 14].forEach((h, k) => cv.roundRect(x - 15 + k * 11, y + 8 - h, 8, h + 8, 2, c)); }];
         const railSel = () => (mode === 'results' ? 'search' : mode === 'channel' ? 'subs' : mode === 'list' ? 'pl' : mode === 'signin' ? 'home' : mode);   // the entry lit
+        // Settings: the kit's settings sheet drawn over the page (where the kit runs the screen), else the HMI's own screen
+        function openSettings() {
+            const { listSheet } = require('./kit/sheet');
+            const sh = listSheet(settings, null, { version: mgu.SPEC.version });
+            sh.settings = true;
+            if (!(ctx.sheet && ctx.sheet(sh))) ui.open('SETTINGS');
+        }
         function drawRail(cv) {
             const sel = railSel(), bottom = H + (cv.own ? cv.extra : 0);
             const rail = RAIL.concat(RAIL_MORE.filter((r) => model.can(r[3])));
@@ -1049,11 +1046,12 @@ mgu.run({
             const n = items.length, pitch = cv.own ? bottom / n : Math.min(100, (bottom - 156) / (n - 1));
             items.forEach(([m, name, glyph], i) => {
                 const cx = 62 + RX, cy = cv.own ? Math.round(pitch * (i + 0.5)) - 4 : 96 + Math.round(i * pitch), on = m === sel, bg = on ? C.red : C.bg, c = on ? '#ffffff' : C.dim;
-                if (on) cv.roundRect(20 + RX, cy - 38, 86, 84, 22, bg);
+                const ph = Math.min(84, Math.floor(pitch) - 6);
+                if (on) cv.roundRect(20 + RX, cy - 4 - ph / 2, 86, ph, 20, bg);
                 glyph(cv, cx, cy - 8, c, bg);
                 cv.text(fit(cv, translate(name), 18, 90, { literal: true, font: on ? 'bold' : 'label' }), cx, cy + 34, 18, c, { literal: true, align: 'center', font: on ? 'bold' : 'label' });
                 const th = Math.min(84, Math.floor(pitch));     // (more entries: the targets as tall as the pitch, never overlapping)
-                if (cv.own) cv.target(16 + RX, cy + 4 - th / 2, 92, th, () => show(m === 'search' ? 'results' : m), 'rail:' + m, 16);
+                if (cv.own) cv.target(16 + RX, cy + 4 - th / 2, 92, th, () => (m === 'settings' ? openSettings() : show(m === 'search' ? 'results' : m)), 'rail:' + m, 16);
             });
         }
 
@@ -1628,10 +1626,10 @@ mgu.run({
          * the page's px (dx, dy). Hidden, the same keys cover the whole screen and only show it again (the
          * controller stays on its key, so a turn or a press wakes it; a tap anywhere too).
          */
-        const OVK = ['ov:back', 'ov:ask', 'ov:notes', 'ov:subs', 'ov:qr', 'ov:close', 'ov:repeat', 'ov:rw', 'ov:play', 'ov:ff', 'ov:q', 'ov:zoom', 'ov:next', 'ov:bar'];
+        const OVK = ['ov:back', 'ov:ask', 'ov:notes', 'ov:subs', 'ov:close', 'ov:repeat', 'ov:rw', 'ov:play', 'ov:ff', 'ov:q', 'ov:zoom', 'ov:next', 'ov:bar'];
         const ovKeys = () => {
             const k = OVK.filter((x) => (x !== 'ov:next' || !!creditsNext()) && (x !== 'ov:repeat' || canRepeat()) && (x !== 'ov:notes' || (canPane('comments') && model.id)) && (x !== 'ov:subs' || (model.can('subs') && model.id)) && (x !== 'ov:ask' || (canPane('ask') && model.id)));
-            const q = k.indexOf('ov:qr');
+            const q = k.indexOf('ov:close');
             return model.can('download') && model.id ? k.slice(0, q).concat('ov:dl', k.slice(q)) : k;
         };
         // a play failed with no internet while downloads are on the car: where they are
@@ -1805,7 +1803,7 @@ mgu.run({
             }
             // left of them, Subtitles (cap subs, pink while shown), then Comments and Ask (the side pane's two modes), each pink
             // while its pane is open
-            if (!model.can('download')) tright = SW - 150 - 42 - cv.textWidth(translate('On phone'), 24, LIT) - 24;
+            if (!model.can('download')) tright = SW - 64;   // (Kino: no On phone: Subtitles at the right edge)
             [['subs', 'ov:subs', 'Subtitles', (k, nx) => {   // a screen with two caption lines
                 cv.strokeRoundRect(nx - 17, by - 13, 34, 26, 5, 3, k);
                 cv.roundRect(nx - 10, by - 1, 20, 3, 1, k); cv.roundRect(nx - 7, by + 5, 14, 3, 1, k);
@@ -1824,29 +1822,8 @@ mgu.run({
             });
             if (model.title) cv.text(fit(cv, model.title, 30, Math.min(SW - LX - 160, tright - LX - 96), LITB), LX + 96, by - 4, 30, '#ffffff', LITB);
             if (ch) cv.text(fit(cv, ch, 22, Math.min(SW - LX - 300, tright - LX - 96), LIT), LX + 96, by + 30, 22, '#cccccc', LIT);
-            // top right, On phone: a QR code of the video's public link at this second
-            if (model.id) {
-                const px = SW - 150;
-                ctl('ov:qr', px, by, 30, () => { qrUntil = qrUntil > Date.now() ? 0 : Date.now() + 30000; qrAt = model.elapsed; }, (c) => {
-                    cv.strokeRoundRect(px - 10, by - 17, 20, 34, 4, 3, c); cv.fillRect(px - 4, by + 10, 8, 3, c);
-                });
-                cv.text(translate('On phone'), px - 42, by + 9, 24, '#ffffff', Object.assign({}, LIT, { align: 'right' }));
-            }
             // laid out from the right, so declared out of order: the knob goes through them as they read, left to right
             cv.targets.splice(topAt, Infinity, ...cv.targets.slice(topAt).sort((p, q) => p.x - q.x));
-            if (model.id && qrUntil > Date.now()) {
-                const url = 'https://youtu.be/' + model.id + (qrAt > 5000 ? '?t=' + Math.floor(qrAt / 1000) : ''), mod = 8;   // a fixed code while it is scanned
-                const n = QR.encode(url).length, side = (n + 8) * mod, cw = side + 520, chh = side + 60, qx0 = cx - cw / 2, qy0 = cy - chh / 2;
-                cv.roundRect(qx0, qy0, cw, chh, 24, '#212121f2');
-                cv.roundRect(qx0 + 30 - 6, qy0 + 30 - 6, side + 12, side + 12, 18, '#ffffff');
-                QR.draw(cv, url, qx0 + 30, qy0 + 30, mod);
-                cv.text(translate('Continue on your phone'), qx0 + side + 80, qy0 + chh / 2 - 20, 34, '#ffffff', LITB);
-                cv.text(translate('Scan with the camera to go on from ') + clock(qrAt), qx0 + side + 80, qy0 + chh / 2 + 24, 22, '#cccccc', LIT);
-                tg(qx0, qy0, cw, chh, () => { qrUntil = 0; wake(); }, 'ov:qrcard', 24);
-                cv.xf();
-                hmiIcons(cv);
-                return;
-            }
             // middle left, Close: the video ends and the list shows again (mirrors Quality / Zoom on the right)
             if (act) {
                 const kx = LX + (pane ? 100 : 150);
@@ -1907,12 +1884,9 @@ mgu.run({
                 });
                 cv.text(translate(fl ? 'Unzoom' : 'Zoom'), zx, cy + 76, 22, '#dddddd', { literal: true, align: 'center' });
             } else if (model.state === 'error' && model.id && model.connected) {
-                const tx = cx - 105, lx = cx + 105; // the pair centred under the title
+                const tx = cx;
                 ctl('ov:play', tx, cy, 58, again, (c) => retryGlyph(cv, tx, cy, 26, c));
                 cv.text(translate('Try again'), tx, cy + 100, 26, '#dddddd', { literal: true, align: 'center' });
-                // beside it: the logs page (an arrow going up, out of the car)
-                ctl('ov:logs', lx, cy, 42, openLogs, (c) => { cv.line(lx, cy + 15, lx, cy - 14, 5, c); cv.polyline([[lx - 12, cy - 2], [lx, cy - 14], [lx + 12, cy - 2]], 5, c); });
-                cv.text(whole('Send logs'), lx, cy + 100, 26, '#dddddd', { literal: true, align: 'center' });
             }
             if (mid) cv.text(fit(cv, mid, 30, SW - 2 * LX, LIT), cx, model.state === 'preparing' || live || up || (model.state === 'error' && model.id) ? cy + 150 : cy + 10, 30, '#ffffff', { literal: true, align: 'center' });
             if (mid && offlineHint()) cv.text(fit(cv, offlineHint(), 26, SW - 2 * LX, LIT), cx, model.id ? cy + 196 : cy + 56, 26, '#ffd27a', { literal: true, align: 'center' });

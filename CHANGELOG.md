@@ -53,3 +53,12 @@ First version, forked from RideTube (app 0.7.4, jap-ridetube-d 0.5.15; its histo
   plays the next episode at once.
 - Episode lists count episodes; Series shows no YouTube channel row.
 - kit/tools/preview_kino.js draws the screens to PNG files from a demo service.
+
+## Kino app 0.2.1: tidier menus
+
+- Settings has its own place at the bottom of the rail (a cog) and opens straight away; the Search page no longer has
+  a Menu tile.
+- The settings list is shorter: Repeat and Zoom are left to the player's buttons, and the labels say less.
+- The player has no On phone button (it made a YouTube link); Subtitles sits at the top right.
+- The car's own menu loses RideTube's Results, History, Library, Sign in, Health check and Send logs entries.
+- RideTube's YouTube app tests are replaced by kit/tools/test_kino_ui.js, which CI now runs.

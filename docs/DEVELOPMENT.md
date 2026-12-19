@@ -24,8 +24,9 @@ Paths and commands below are from the repository root.
 `.github/workflows/prebuilt.yml`, which builds them on Ubuntu 18.04 and runs the tests first. Run it once from the
 Actions tab after the first push; it runs again by itself when their sources change on `main`.
 
-`kit/tools/test_kino_app.js` (RideTube's app suite) passes up to the player's SponsorBlock checks, which are
-YouTube's: the rest of it still needs adapting to Kino.
+`kit/tools/test_kino_ui.js` tests the built app on the stubbed head unit against `kino_stage.js`'s demo service (the
+rail, the featured title, a series opening on its episodes, Settings, Addons, Next episode); CI builds the app with a
+stand-in `oap-sdk` to run it. RideTube's YouTube app suite is gone.
 
 ## Build and test on a computer
 
@@ -41,7 +42,7 @@ A release needs an `oap-sdk` folder extracted from a BMW app you own (`node kit/
 <javascript/app.js of a BMW app>`; never commit it), then:
 
 ```sh
-python3 kit/tools/build.py kn_kino && node kit/tools/test_kino_app.js
+python3 kit/tools/build.py kn_kino && node kit/tools/test_kino_ui.js
 export MGU_STORE=<a clone of the MGU Store>
 (cd native/kn-kino-d && ./build.sh)
 sh native/kn-ffmpeg/build-ffmpeg.sh native/kn-ffmpeg/prebuilt   # on Ubuntu 18.04 for the car (the prebuilt workflow does it)      # jap-node22 is built in github.com/JustAnotherPU/mgu-apps

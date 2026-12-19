@@ -1,0 +1,106 @@
+'use strict';
+// SPDX-License-Identifier: GPL-3.0-or-later
+// The Kino app's own tests: the built package (dist/kn_kino) on the stubbed head unit, against kino_stage.js's demo
+// service. Pages, the rail, the featured title, a series opening on its episodes, Settings, and Next episode during
+// the credits (also with the controls hidden, and pressed).   python3 kit/tools/build.py kn_kino && node kit/tools/test_kino_ui.js
+const assert = require('assert');
+const { stage } = require('./kino_stage');
+
+const results = [];
+async function t(name, fn) {
+    try { await fn(); results.push('ok   ' + name); } catch (e) { results.push('FAIL ' + name + '\n     ' + (e.stack || e).split('\n').slice(0, 3).join('\n     ')); }
+}
+
+async function main() {
+    const s = await stage();
+    const { d, send, frame, tap, keys, id, MOVIES, SHOWS, sleep } = s;
+    const last = (cmd) => d.got.filter((m) => m.cmd === cmd).slice(-1)[0];
+    await frame(800); await frame(800);
+    // out of the player (its Back) to the pages
+    const back = async () => { for (let i = 0; i < 3 && keys().indexOf('ov:back') >= 0; i++) { tap('ov:back'); await frame(400); } };
+
+    await t('hello and the first page: the Kino caps asked, no YouTube account asked for', async () => {
+        assert.ok(last('hello'), 'hello sent');
+        assert.ok(!d.got.some((m) => m.cmd === 'auth'), 'no sign-in started');
+    });
+    await t('the rail: Search, Movies, Series, Library, My series, Addons, Settings (no History, Library downloads or Health)', async () => {
+        const rail = keys().filter((k) => /^rail:/.test(k));
+        assert.deepStrictEqual(rail, ['rail:search', 'rail:home', 'rail:subs', 'rail:wl', 'rail:pl', 'rail:addons', 'rail:settings']);
+    });
+    await t('Movies: the featured title first (its Play), then the shelves; its press plays it', async () => {
+        tap('rail:home'); await frame(600); await frame(600);
+        const ks = keys().filter((k) => /^h:/.test(k));
+        assert.strictEqual(ks[0], 'h:0:' + id('m' + MOVIES[0][0]), 'the hero: the first movie of the first shelf');
+        assert.ok(ks.filter((k) => /^h:\d+:/.test(k)).length >= 12, 'the hero and two shelves of six: ' + ks.length);
+        d.got.length = 0;
+        tap(ks[0]); await frame(300);
+        assert.strictEqual((last('play') || {}).id, id('m' + MOVIES[0][0]), 'played');
+        send({ ev: 'state', state: 'idle', id: null }); await frame(300);
+        await back();
+    });
+    await t('Series: a series opens on its episodes (playlist), its tiles marked Series', async () => {
+        await back(); tap('rail:subs'); await frame(600); await frame(600);
+        const first = keys().find((k) => /^s:0:/.test(k));
+        assert.strictEqual(first, 's:0:' + id('s' + SHOWS[0][0]));
+        assert.ok(!keys().some((k) => /UC[\w-]{22}|::find/.test(k)), 'no YouTube channels row');
+        d.got.length = 0;
+        tap(first); await frame(600); await frame(600);
+        assert.strictEqual((last('playlist') || {}).id, id('s' + SHOWS[0][0]), 'its episodes asked');
+        const eps = keys().filter((k) => /^l:\d+:/.test(k));
+        assert.strictEqual(eps.length, 8, 'eight episodes drawn: ' + eps.length);
+    });
+    await t('Search: Type a search and the recent searches, no Menu tile', async () => {
+        tap('rail:search'); await frame(600);
+        assert.ok(keys().indexOf('r:0:::type') >= 0, keys().slice(0, 12).join(' '));
+        assert.ok(!keys().some((k) => /::menu/.test(k)), 'no Menu tile');
+    });
+    await t('Settings on the rail: the settings sheet over the page, without the player\'s Repeat and Zoom', async () => {
+        tap('rail:settings'); await frame(400);
+        const sh = s.disp.sheet;
+        assert.ok(sh && sh.settings, 'the settings sheet is open');
+        const rows = sh.rows().map((r) => r.label).join(' | ');
+        assert.ok(/Stream quality/.test(rows) && /Video while driving/.test(rows), 'quality and video-while-driving listed: ' + rows);
+        assert.ok(!/Repeat|Fill the screen/.test(rows), 'no Repeat or Zoom rows');
+        s.disp.closeSheet(); await frame(300);
+    });
+    await t('Addons: the list from the service and Add an addon', async () => {
+        tap('rail:addons'); await frame(600); await frame(600);
+        assert.ok(d.got.some((m) => m.cmd === 'addons'), 'asked');
+        assert.ok(keys().indexOf('a:0:::addon2') >= 0 && keys().indexOf('a:0:::addon-add') >= 0, keys().filter((k) => /^a:/.test(k)).join(' '));
+    });
+    // the player near an episode's end
+    const ep2 = id('e2ep'), ep3 = id('e3ep');
+    await t('the player: no On phone button; Next episode only in the credits', async () => {
+        tap('rail:pl'); await frame(300);
+        send({ ev: 'playlist', id: 'x', title: '', items: [] });
+        if (s.hu.handlers && s.hu.handlers.BTN_LIST) s.hu.handlers.BTN_LIST();
+        send({ ev: 'state', state: 'playing', pct: null, id: ep2, title: 'Family Matters Again S1 E2', buffering: false });
+        send({ ev: 'time', elapsed: 300000, total: 1320000 });
+        await frame(600); await frame(600);
+        assert.ok(keys().indexOf('ov:play') >= 0, 'the player: ' + keys().join(' '));
+        assert.ok(keys().indexOf('ov:qr') < 0, 'no On phone');
+        assert.ok(keys().indexOf('ov:next') < 0, 'no Next episode at 5 min of 22');
+        send({ ev: 'time', elapsed: 1250000, total: 1320000 }); await frame(600); await frame(600);
+        assert.ok(keys().indexOf('ov:next') >= 0, 'Next episode in the credits: ' + keys().join(' '));
+    });
+    await t('Next episode: a movie never offers it', async () => {
+        send({ ev: 'state', state: 'playing', pct: null, id: id('m' + MOVIES[1][0]), title: MOVIES[1][0], buffering: false });
+        send({ ev: 'time', elapsed: 6300000, total: 6420000 }); await frame(600); await frame(600);
+        assert.ok(keys().indexOf('ov:next') < 0, 'no Next episode for a film');
+        send({ ev: 'state', state: 'playing', pct: null, id: ep2, title: 'Family Matters Again S1 E2', buffering: false });
+        send({ ev: 'time', elapsed: 1250000, total: 1320000 }); await frame(600); await frame(600);
+    });
+    await t('Next episode stays while the controls hide, and a press plays the next one', async () => {
+        await sleep(4600); await frame(400);
+        assert.ok(keys().indexOf('ov:next') >= 0, 'still there with the controls hidden: ' + keys().join(' '));
+        d.got.length = 0;
+        tap('ov:next'); await frame(300);
+        assert.strictEqual((last('play') || {}).id, ep3, 'S1 E3 played: ' + JSON.stringify(d.got.filter((m) => m.cmd === 'play')));
+    });
+
+    console.log(results.join('\n'));
+    const failed = results.filter((r) => r.indexOf('FAIL') === 0).length;
+    console.log(failed ? failed + ' failed' : 'all passed');
+    process.exit(failed ? 1 : 0);
+}
+main().catch((e) => { console.error(e); process.exit(1); });

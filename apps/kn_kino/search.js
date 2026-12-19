@@ -2,7 +2,7 @@
 /**
  * The Search page (the rail's Search; the page idea after marilykinson-glitch's fork, written anew): a row of
  * tiles - Type a search (the HMI's speller, parked only: driving, the tile says why and main.js's type() opens nothing),
- * Menu (the HMI menu: the account, Settings, Send logs; the rail's Search opened it before), the recent searches
+ * the recent searches
  * (newest first, a press runs one again), Clear recent searches - then the last search's results as a grid, or
  * what became of it.
  * The service has no suggestions, so none are shown here (the HMI menu keeps its fixed ones).
@@ -42,8 +42,7 @@ module.exports = function searchPage(o) {
             act: o.type };                                    // (type: parked only, else the note why)
         const recents = list.map((q, i) => ({ id: '::recent' + i, title: q, glyph: LENS, act: () => o.run(q) }));
         const clr = list.length ? [{ id: '::clear', title: t('Clear recent searches'), glyph: g.X, act: () => { clear(); o.changed(); } }] : [];
-        const menu = { id: '::menu', title: t('Menu'), sub: t('Account, settings, logs'), glyph: g.ALL, act: o.menu };
-        const out = [{ title: t('Search'), items: [type, menu].concat(recents, clr), chan: true }];
+        const out = [{ title: t('Search'), items: [type].concat(recents, clr), chan: true }];   // (Kino: Settings is on the rail)
         // the last search: its results, or a line saying what became of it (no row of tiles under it)
         const q = model.q;
         if (model.searching) out.push({ title: o.message('Searching "{query}"...', { query: q }), items: [] });

@@ -86,6 +86,14 @@ jobs:
           node kit/tools/test_life.js
           node kit/tools/test_parked.js
 
+      - name: Kino app tests (built with a stand-in oap-sdk)
+        run: |
+          mkdir -p /tmp/kb && cp -a . /tmp/kb && cd /tmp/kb
+          mkdir -p oap-sdk && echo '{"name":"oap-sdk","version":"0.0.0-test"}' > oap-sdk/package.json && echo 'module.exports={};' > oap-sdk/index.js
+          python3 kit/tools/build.py kn_kino
+          node kit/tools/test_runtime.js
+          node kit/tools/test_kino_ui.js
+
       - name: Commit the programs
         run: |
           cp kit/tools/oapgen/gen.js native/kn-kino-d/prebuilt/oapgen.js
