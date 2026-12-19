@@ -25,3 +25,9 @@ First version, forked from RideTube (app 0.7.4, jap-ridetube-d 0.5.15; its histo
   servers (the head unit's own resolver answers no internet names) and the Store's proxy setting is honoured. Plays
   failed with "net: probe: <url>: Input/output error".
 - A failed open now says more: FFmpeg's last two lines and the proxy's own reason.
+
+## kn-kino-d 0.1.3
+
+- The picture no longer breaks up into blocks: frames were checked for repeats by their display time, which drops
+  every B-frame (shown earlier than the frame decoded before it). They are checked by their decoding time now. The
+  tests use a movie with B-frames.

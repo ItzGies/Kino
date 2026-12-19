@@ -32,7 +32,7 @@ const SPEED = 10;
 
 // ---- media: a 100 s movie the car can play, one it cannot (4:4:4)
 cp.execFileSync(FF, ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc2=size=640x360:rate=24', '-f', 'lavfi', '-i', 'sine=frequency=440:sample_rate=48000',
-    '-t', '100', '-c:v', 'libx264', '-preset', 'ultrafast', '-g', '48', '-pix_fmt', 'yuv420p', '-c:a', 'ac3', '-b:a', '192k', path.join(media, 'movie.mkv')]);
+    '-t', '100', '-c:v', 'libx264', '-preset', 'veryfast', '-bf', '3', '-x264-params', 'b-pyramid=normal', '-g', '48', '-pix_fmt', 'yuv420p', '-c:a', 'ac3', '-b:a', '192k', path.join(media, 'movie.mkv')]);
 cp.execFileSync(FF, ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc2=size=640x360:rate=24', '-t', '4', '-c:v', 'libx264', '-pix_fmt', 'yuv444p', '-an', path.join(media, 'bad.mkv')]);
 
 // ---- fake addons + media, one local server: /a/... a catalog+meta addon, /s/... a stream addon, /m/<file> with Range

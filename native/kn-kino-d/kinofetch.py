@@ -767,18 +767,22 @@ class PES:
         self.buf, self.rai = bytearray(), False
 
 
+def _ts33(p):
+    t = ((p[0] >> 1) & 7) << 30 | p[1] << 22 | (p[2] >> 1) << 15 | p[3] << 7 | p[4] >> 1
+    return t - (1 << 33) if t >= 1 << 32 else t   # -copyts keeps the encoder's priming below 0: it wraps in 33 bits
+
+
 def pes_pts(b):
-    """(pts in 90 kHz or None, payload offset) of a PES packet"""
+    """(pts, dts) in 90 kHz (None if absent; dts = pts when the PES has none), payload offset"""
     if len(b) < 9 or b[0] != 0 or b[1] != 0 or b[2] != 1:
-        return None, None
+        return None, None, None
     flags, hl = b[7], b[8]
-    pts = None
+    pts = dts = None
     if flags & 0x80 and len(b) >= 14:
-        p = b[9:14]
-        pts = ((p[0] >> 1) & 7) << 30 | p[1] << 22 | (p[2] >> 1) << 15 | p[3] << 7 | p[4] >> 1
-        if pts >= 1 << 32:
-            pts -= 1 << 33   # -copyts keeps the encoder's priming below 0: it wraps in the 33-bit field
-    return pts, 9 + hl
+        pts = dts = _ts33(b[9:14])
+        if flags & 0x40 and len(b) >= 19:
+            dts = _ts33(b[14:19])
+    return pts, dts, 9 + hl
 
 
 def nal_types(b):
@@ -865,12 +869,12 @@ class TSDemux:
         st = self.pes.pop(pid, None)
         if st is None or not st.buf:
             return
-        pts, at = pes_pts(st.buf)
+        pts, dts, at = pes_pts(st.buf)
         if at is None:
             return
         body = bytes(st.buf[at:])
         if pid == self.vpid:
-            self.on_video(pts, body, st.rai)
+            self.on_video(pts, dts, body, st.rai)
         else:
             self.on_audio(pts, body)
 
@@ -972,7 +976,7 @@ def fetch(a):
     ifd = os.open(os.path.join(vdir, 'index.bin'), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o644)
     os.write(ifd, HDR.pack(b'MGYI', 1, W_, H_, fps.numerator, fps.denominator, 0, bytes(4)))
     trim = Trimmer(w, punch)
-    st = {'pos': 0, 'count': 0, 'last_pts': -1, 'max_ms': 0, 'started': False, 'said': 0.0, 'from_ms': None}
+    st = {'pos': 0, 'count': 0, 'last_dts': None, 'max_ms': 0, 'started': False, 'said': 0.0, 'from_ms': None}
 
     def to_ms(pts):
         return max(0, round(pts / 90) - base_ms)
@@ -984,11 +988,13 @@ def fetch(a):
             emit(ev='video', ms=st['max_ms'], frames=st['count'], bytes=st['pos'], waited=round(w.waited),
                  pct=min(100, round(st['max_ms'] * 100 / (dur * 1000))) if dur else 0)
 
-    def on_video(pts, au, rai):
+    def on_video(pts, dts, au, rai):
         if pts is None:
             return
-        if pts <= st['last_pts']:
-            return   # a restarted ffmpeg's overlap (the same bytes: ytdec already has them)
+        # a restarted ffmpeg's overlap (the same bytes: ytdec already has them), in DECODING order: with B-frames a
+        # frame's pts is below the one before it, so only the dts tells what came already
+        if st['last_dts'] is not None and dts <= st['last_dts']:
+            return
         types = nal_types(au)
         key = 5 in types or (rai and 7 in types)
         if not st['started']:
@@ -999,7 +1005,7 @@ def fetch(a):
             emit(ev='stream', ahead_ms=w.ahead, behind_ms=w.behind, need=0, video_bytes=int(fmt.get('size') or 0),
                  from_ms=st['from_ms'], fragment=0, fragments=1, dir=vdir, stored=stored, codec='h264',
                  **({'why': why} if why else {}))
-        st['last_pts'] = pts
+        st['last_dts'] = dts
         ms = to_ms(pts)
         os.write(vfd, au)
         os.write(ifd, REC.pack(ms, st['pos'], len(au), 1 if key else 0))

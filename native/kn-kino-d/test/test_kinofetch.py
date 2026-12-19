@@ -29,7 +29,7 @@ def ok(cond, what):
 def make_media(t):
     m = os.path.join(t, 'movie.mkv')
     subprocess.run([FF, '-v', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc2=size=640x360:rate=24', '-f', 'lavfi', '-i',
-                    'sine=frequency=440:sample_rate=48000', '-t', '150', '-c:v', 'libx264', '-preset', 'ultrafast',
+                    'sine=frequency=440:sample_rate=48000', '-t', '150', '-c:v', 'libx264', '-preset', 'veryfast', '-bf', '3', '-x264-params', 'b-pyramid=normal',
                     '-g', '48', '-pix_fmt', 'yuv420p', '-c:a', 'ac3', '-b:a', '192k', '-ac', '2',
                     '-metadata:s:a:0', 'language=eng', m], check=True)
     subprocess.run([FF, '-v', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc2=size=640x360:rate=24', '-t', '4',
@@ -159,6 +159,9 @@ def main():
             hdr, recs = index(os.path.join(vdir, 'index.bin'))
             ok(hdr[0] == b'MGYI' and hdr[1:3] == (640, 360) and hdr[5] == len(recs) == 3600, f'index {hdr[:6]} {len(recs)} records')
             ok(recs[0][3] == 1 and recs[0][0] == 0, 'first record: a keyframe at 0')
+            pts = sorted(r[0] for r in recs)
+            ok(pts == [round(i * 1000 / 24) for i in range(3600)] or len(set(pts)) == 3600, 'every frame once, B-frames included (presentation times all there)')
+            ok(any(recs[i][0] > recs[i + 1][0] for i in range(len(recs) - 1)), 'decoding order kept (B-frames: a pts below the one before)')
             keys = [r[0] for r in recs if r[3]]
             ok(len(keys) == 75, f'{len(keys)} keyframes (one each 2 s)')
             ok(all(recs[i][1] + recs[i][2] == recs[i + 1][1] for i in range(len(recs) - 1)), 'records tile video.h264')
