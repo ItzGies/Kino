@@ -37,15 +37,16 @@ def make_media(t):
     return m
 
 
-def run(t, name, start_ms=0, speed=25.0, server_port=PORT):
+def run(t, name, start_ms=0, speed=25.0, server_port=PORT, host='127.0.0.1', scheme='http', lease=None):
     d = os.path.join(t, 'job-' + str(start_ms) + '-' + str(server_port))
     os.makedirs(d, exist_ok=True)
     with open(os.path.join(d, 'source.json'), 'w') as f:
-        json.dump({'url': f'http://127.0.0.1:{server_port}/{name}', 'title': 'Test movie'}, f)
+        json.dump({'url': f'{scheme}://{host}:{server_port}/{name}', 'title': 'Test movie'}, f)
     env = dict(os.environ, KINO_FFMPEG=FETCH_FF, KINO_FFPROBE=FETCH_FP)
     args = [sys.executable, '-I', FETCH, 'fetch', '--cache-dir', t, '--height', '720', '--stream', '40000,15000']
     if start_ms:
         args += ['--start-ms', str(start_ms)]
+    args += ['--lease', lease or os.path.join(t, 'no-lease.json')]
     p = subprocess.Popen(args + ['--', 'aaaaaaaaaaa', d], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                          stderr=subprocess.PIPE, env=env, text=True)
     evs, clock = [], {'t0': None, 'head': 0, 'video': 0}
@@ -76,6 +77,40 @@ def run(t, name, start_ms=0, speed=25.0, server_port=PORT):
     p.wait()
     err = p.stderr.read()
     return d, evs, p.returncode, err
+
+
+def fake_dns(names):
+    """a UDP DNS server on 127.0.0.1 answering A records for names (as the car's uplink DNS); its port"""
+    import socket
+    so = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    so.bind(('127.0.0.1', 0))
+
+    def run():
+        while True:
+            q, addr = so.recvfrom(512)
+            i, labels = 12, []
+            while q[i]:
+                labels.append(q[i + 1:i + 1 + q[i]].decode())
+                i += q[i] + 1
+            name, qend = '.'.join(labels), i + 5
+            ip = names.get(name)
+            hdr = q[:2] + (b'\x81\x80' if ip else b'\x81\x83') + b'\x00\x01' + (b'\x00\x01' if ip else b'\x00\x00') + b'\x00\x00\x00\x00'
+            ans = (b'\xc0\x0c\x00\x01\x00\x01\x00\x00\x00\x3c\x00\x04' + socket.inet_aton(ip)) if ip else b''
+            so.sendto(hdr + q[12:qend] + ans, addr)
+    threading.Thread(target=run, daemon=True).start()
+    return so.getsockname()[1]
+
+
+def https_server(root, port):
+    """range_server.py behind TLS (a self-signed certificate): https through the bridge's CONNECT"""
+    cert = os.path.join(root, 'cert.pem')
+    subprocess.run(['openssl', 'req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-keyout', cert, '-out', cert, '-days', '2',
+                    '-subj', '/CN=localhost'], check=True, capture_output=True)
+    code = ("import ssl,sys,runpy;sys.argv=['x',%r,'%d'];import http.server as h;"
+            "o=h.ThreadingHTTPServer.server_bind\n"
+            "def b(s):\n o(s); c=ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER); c.load_cert_chain(%r); s.socket=c.wrap_socket(s.socket,server_side=True)\n"
+            "h.ThreadingHTTPServer.server_bind=b\nrunpy.run_path(%r,run_name='__main__')") % (root, port, cert, os.path.join(HERE, 'range_server.py'))
+    return subprocess.Popen([sys.executable, '-c', code])
 
 
 def index(path):
@@ -162,6 +197,35 @@ def main():
             stream = next(e for e in evs if e['ev'] == 'stream')
             hdr, recs = index(os.path.join(stream['dir'], 'index.bin'))
             ok(len(recs) == 3600, f'dropping link: {len(recs)} records, none twice or lost')
+
+            # 3b: as on the car: the name only the uplink's DNS knows (its lease), FFmpeg through the bridge
+            dport = fake_dns({'movies.kino.test': '127.0.0.1'})
+            lease = os.path.join(t, 'lease.json')
+            with open(lease, 'w') as f:
+                json.dump({'dns': ['127.0.0.1:%d' % dport]}, f)
+            d, evs, code, err = run(t, 'movie.mkv', host='movies.kino.test', lease=lease, start_ms=120000)
+            ok(code == 0 and evs[-1]['ev'] == 'done', f'a name from the lease DNS only: plays (exit {code}) {evs[-1:]} {err[-300:]}')
+            d, evs, code, err = run(t, 'movie.mkv', host='nowhere.kino.test', lease=lease)
+            ok(code == 1 and 'name not resolved' in evs[-1].get('msg', ''), f'an unknown name: said so: {evs[-1]}')
+
+            # 3c: https, through the bridge's CONNECT
+            hs = https_server(t, PORT + 2)
+            time.sleep(1.0)
+            try:
+                d, evs, code, err = run(t, 'movie.mkv', host='localhost', scheme='https', server_port=PORT + 2, start_ms=120000)
+                ok(code == 0 and evs[-1]['ev'] == 'done', f'https through the bridge: plays (exit {code}) {evs[-1:]} {err[-300:]}')
+                os.environ['KINO_CA'] = os.path.join(t, 'cert.pem')   # the certificate checked, as on the car (its CA bundle)
+                d, evs, code, err = run(t, 'movie.mkv', host='localhost', scheme='https', server_port=PORT + 2, start_ms=140000)
+                ok(code == 0 and evs[-1]['ev'] == 'done', f'https, certificate checked: plays (exit {code}) {evs[-1:]} {err[-300:]}')
+                other = os.path.join(t, 'other.pem')
+                subprocess.run(['openssl', 'req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-keyout', other, '-out', other, '-days', '2',
+                                '-subj', '/CN=localhost'], check=True, capture_output=True)
+                os.environ['KINO_CA'] = other
+                d, evs, code, err = run(t, 'movie.mkv', host='localhost', scheme='https', server_port=PORT + 2, start_ms=140000)
+                ok(code == 1 and evs[-1]['ev'] == 'error', f'https, a certificate no CA signed: refused: {evs[-1]}')
+                os.environ.pop('KINO_CA')
+            finally:
+                hs.kill()
 
             # 4: a file the car cannot decode
             d, evs, code, err = run(t, 'bad.mkv')

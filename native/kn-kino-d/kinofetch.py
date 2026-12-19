@@ -34,6 +34,7 @@ import os
 import re
 import select
 import shutil
+import socket
 import struct
 import subprocess
 import sys
@@ -46,7 +47,7 @@ REC = struct.Struct('<IQIB')             # 17 bytes: pts_ms, pos, size, key
 FFMPEG = '/var/opt/kn-ffmpeg/current/bin/ffmpeg'
 FFPROBE = '/var/opt/kn-ffmpeg/current/bin/ffprobe'
 UA = 'Mozilla/5.0 (X11; Linux x86_64) Kino/0.1'
-CA = '/var/opt/mgu-python/current/ssl/cacert.pem'   # mgu-python's CA bundle: ffmpeg checks https certificates with it
+CA = os.environ.get('KINO_CA', '/var/opt/mgu-python/current/ssl/cacert.pem')   # mgu-python's CA bundle: ffmpeg checks https certificates with it
 SR, CH, ABR = 48000, 2, '128k'           # the audio the car gets: AAC-LC 48 kHz stereo
 SPF = 1024                               # AAC samples a frame
 HEAD_MS = 30000          # audio.head.m4a first once this much sound past the start is in
@@ -84,7 +85,279 @@ class Unsupported(Exception):
     pass
 
 
+# ---------------------------------------------------------------- network: the car's DNS and the Store's proxy
+# On the car the system resolver answers no internet names (the uplink's DNS servers are in its lease file), and the
+# MGU Store's proxy setting reaches this process as RT_PROXY. FFmpeg knows neither, so it talks to a small HTTP proxy
+# of ours on 127.0.0.1 (-http_proxy): CONNECT for https, absolute-URI requests for http. That proxy looks names up
+# through the lease's servers, or hands the connection to the Store's proxy. (From RideTube's ytfetch.py.)
+LEASE = '/run/mgu-uplink/lease.json'
+
+
+def _skip_name(b, i):
+    while True:
+        n = b[i]
+        if n & 0xc0 == 0xc0:
+            return i + 2
+        if n == 0:
+            return i + 1
+        i += n + 1
+
+
+def _server(srv):
+    if srv.startswith('['):
+        h, _, p = srv[1:].partition(']')
+        return h, int(p[1:]) if p.startswith(':') else 53
+    if srv.count(':') == 1:
+        h, p = srv.split(':')
+        return h, int(p)
+    return srv, 53
+
+
+def resolve_a(host, servers, timeout=3):
+    qid = os.urandom(2)
+    q = (qid + b'\x01\x00\x00\x01\x00\x00\x00\x00\x00\x00'
+         + b''.join(bytes([len(p)]) + p for p in host.rstrip('.').encode('idna').split(b'.'))
+         + b'\x00\x00\x01\x00\x01')
+    err = 'no server'
+    for srv in servers:
+        try:
+            addr = _server(srv)
+        except ValueError:
+            err = f'{srv}: bad server'
+            continue
+        so = socket.socket(socket.AF_INET6 if ':' in addr[0] else socket.AF_INET, socket.SOCK_DGRAM)
+        try:
+            so.settimeout(timeout)
+            so.sendto(q, addr)
+            r = so.recv(4096)
+            while r[:2] != qid:
+                r = so.recv(4096)
+            if r[3] & 15:
+                err = f'rcode {r[3] & 15}'
+                continue
+            i = _skip_name(r, 12) + 4
+            ips = []
+            for _ in range(struct.unpack_from('>H', r, 6)[0]):
+                i = _skip_name(r, i)
+                typ, cls, _ttl, ln = struct.unpack_from('>HHIH', r, i)
+                i += 10
+                if typ == 1 and cls == 1 and ln == 4:
+                    ips.append(socket.inet_ntoa(r[i:i + 4]))
+                i += ln
+            if ips:
+                return ips
+            err = 'no A record'
+        except (OSError, IndexError, struct.error) as e:
+            err = str(e)
+        finally:
+            so.close()
+    raise socket.gaierror(socket.EAI_NONAME, f'name not resolved (lease DNS: {err})')
+
+
+def lease_servers(lease):
+    try:
+        with open(lease) as f:
+            return [x for x in json.load(f).get('dns', []) if isinstance(x, str)]
+    except (OSError, ValueError, AttributeError):
+        return []
+
+
+def _is_ip(h):
+    for fam in (socket.AF_INET, socket.AF_INET6):
+        try:
+            socket.inet_pton(fam, h)
+            return True
+        except OSError:
+            pass
+    return False
+
+
+def proxy_env(env=None):
+    env = os.environ if env is None else env
+    if env.get('RT_PROXY_ERROR'):
+        return {'error': str(env['RT_PROXY_ERROR'])[:200]}
+    raw = env.get('RT_PROXY')
+    if not raw:
+        return None
+    try:
+        p = json.loads(raw)
+        if p.get('kind') not in ('http', 'socks5') or not isinstance(p.get('host'), str) or not 0 < int(p['port']) < 65536:
+            raise ValueError('bad')
+        return {'kind': p['kind'], 'host': p['host'], 'port': int(p['port']), 'user': str(p.get('user') or ''),
+                'pass': str(p.get('pass') or ''), 'label': str(p.get('label') or p['host'])}
+    except (ValueError, TypeError, KeyError, AttributeError):
+        return {'error': 'proxy setting unreadable'}
+
+
+def _recv_exact(so, n):
+    b = b''
+    while len(b) < n:
+        d = so.recv(n - len(b))
+        if not d:
+            raise OSError('proxy closed the connection')
+        b += d
+    return b
+
+
+def _via_proxy(p, host, port, timeout):
+    if 'error' in p:
+        raise OSError('proxy setting: ' + p['error'])
+    so = socket.create_connection((p['host'], p['port']), timeout)
+    try:
+        if p['kind'] == 'socks5':
+            auth = bool(p['user'] or p['pass'])
+            so.sendall(b'\x05\x01\x02' if auth else b'\x05\x01\x00')
+            ver, method = _recv_exact(so, 2)
+            if method == 2 and auth:
+                u, pw = p['user'].encode(), p['pass'].encode()
+                so.sendall(bytes([1, len(u)]) + u + bytes([len(pw)]) + pw)
+                if _recv_exact(so, 2)[1] != 0:
+                    raise OSError('proxy refused the user name or password')
+            elif ver != 5 or method != 0:
+                raise OSError('proxy: SOCKS5 handshake refused')
+            h = host.encode('idna')
+            so.sendall(b'\x05\x01\x00' + bytes([3, len(h)]) + h + struct.pack('>H', port))
+            hdr = _recv_exact(so, 4)
+            if hdr[1] != 0:
+                raise OSError(f'proxy refused the connection (SOCKS {hdr[1]})')
+            _recv_exact(so, {1: 6, 4: 18}.get(hdr[3], 0) or (_recv_exact(so, 1)[0] + 2))
+        else:
+            import base64
+            target = f'{host}:{port}'
+            auth = ('Proxy-Authorization: Basic ' + base64.b64encode(f"{p['user']}:{p['pass']}".encode()).decode() + '\r\n'
+                    if p['user'] or p['pass'] else '')
+            so.sendall(f'CONNECT {target} HTTP/1.1\r\nHost: {target}\r\n{auth}\r\n'.encode())
+            head = b''
+            while b'\r\n\r\n' not in head and len(head) < 8192:
+                head += _recv_exact(so, 1)
+            if not re.match(rb'HTTP/\d\.\d\s+200', head):
+                raise OSError('proxy refused the connection: ' + head.split(b'\r\n')[0].decode('latin1')[:60])
+        so.settimeout(None)
+        return so
+    except BaseException:
+        so.close()
+        raise
+
+
+class Bridge:
+    """HTTP proxy on 127.0.0.1 for FFmpeg: the names through the lease's DNS, the Store's proxy if set."""
+
+    def __init__(self, lease=LEASE):
+        self.servers = lease_servers(lease)
+        self.proxy = proxy_env()
+        self.cache = {}
+        self.errors = []
+        self.srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        self.srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        self.srv.bind(('127.0.0.1', 0))
+        self.srv.listen(16)
+        self.url = 'http://127.0.0.1:%d' % self.srv.getsockname()[1]
+        threading.Thread(target=self.accept, daemon=True).start()
+
+    def accept(self):
+        while True:
+            try:
+                c, _ = self.srv.accept()
+            except OSError:
+                return
+            threading.Thread(target=self.serve, args=(c,), daemon=True).start()
+
+    def connect(self, host, port, timeout=20):
+        if self.proxy is not None:
+            return _via_proxy(self.proxy, host, port, timeout)
+        if _is_ip(host) or host == 'localhost' or not self.servers:
+            return socket.create_connection((host, port), timeout)
+        if host not in self.cache:
+            self.cache[host] = resolve_a(host, self.servers)
+        last = None
+        for ip in self.cache[host]:
+            try:
+                return socket.create_connection((ip, port), timeout)
+            except OSError as e:
+                last = e
+        raise last or OSError('no address')
+
+    def serve(self, c):
+        up = None
+        try:
+            c.settimeout(30)
+            head = b''
+            while b'\r\n\r\n' not in head:
+                d = c.recv(65536)
+                if not d:
+                    return
+                head += d
+                if len(head) > 65536:
+                    return
+            line, _, rest = head.partition(b'\r\n')
+            m = re.match(rb'^(\w+) (\S+) (HTTP/1\.[01])$', line)
+            if not m:
+                return
+            method, target, ver = m.groups()
+            if method == b'CONNECT':
+                host, _, port = target.decode('latin1').rpartition(':')
+                host = host.strip('[]')
+                try:
+                    up = self.connect(host, int(port))
+                except (OSError, ValueError) as e:
+                    self.errors.append(f'{type(e).__name__}: {e}')
+                    c.sendall(b'HTTP/1.1 502 Bad Gateway\r\nContent-Length: 0\r\n\r\n')
+                    return
+                c.sendall(b'HTTP/1.1 200 Connection established\r\n\r\n')
+                extra = head.split(b'\r\n\r\n', 1)[1]
+                if extra:
+                    up.sendall(extra)
+            else:
+                u = re.match(rb'^http://([^/:\s]+|\[[^\]]+\])(?::(\d+))?(/\S*)?$', target)
+                if not u:
+                    c.sendall(b'HTTP/1.1 400 Bad Request\r\nContent-Length: 0\r\n\r\n')
+                    return
+                host, port = u.group(1).decode('idna').strip('[]'), int(u.group(2) or 80)
+                try:
+                    up = self.connect(host, port)
+                except OSError as e:
+                    self.errors.append(f'{type(e).__name__}: {e}')
+                    c.sendall(b'HTTP/1.1 502 Bad Gateway\r\nContent-Length: 0\r\n\r\n')
+                    return
+                hpart, _, body = rest.partition(b'\r\n\r\n')
+                hdrs = [h for h in hpart.split(b'\r\n') if h and not h.lower().startswith((b'proxy-', b'connection:'))]
+                up.sendall(method + b' ' + (u.group(3) or b'/') + b' ' + ver + b'\r\n' + b''.join(h + b'\r\n' for h in hdrs)
+                           + b'Connection: close\r\n\r\n' + body)
+            c.settimeout(None)
+            up.settimeout(None)
+            self.relay(c, up)
+        except OSError:
+            pass
+        finally:
+            for so in (c, up):
+                if so is not None:
+                    try:
+                        so.close()
+                    except OSError:
+                        pass
+
+    @staticmethod
+    def relay(a, b):
+        socks = [a, b]
+        while True:
+            r, _, x = select.select(socks, [], socks, 300)
+            if x or not r:
+                return
+            for so in r:
+                d = so.recv(262144)
+                if not d:
+                    return
+                (b if so is a else a).sendall(d)
+
+    def why(self):
+        return self.errors[-1] if self.errors else ''
+
+
 # ---------------------------------------------------------------- probe: can the car play it?
+def via(bridge):
+    return ['-http_proxy', bridge.url] if bridge is not None else []
+
+
 def tls_opts():
     return ['-tls_verify', '1', '-ca_file', CA] if os.path.isfile(CA) else []
 
@@ -95,15 +368,17 @@ def ff_headers(headers):
     return ['-headers', h] if h else []
 
 
-def probe(ffprobe, url, headers, timeout=45):
+def probe(ffprobe, url, headers, timeout=45, bridge=None):
     cmd = [ffprobe, '-v', 'error', '-print_format', 'json', '-show_format', '-show_streams', '-show_chapters',
-           '-user_agent', UA, '-rw_timeout', '20000000'] + tls_opts() + ff_headers(headers) + [url]
+           '-user_agent', UA, '-rw_timeout', '20000000'] + tls_opts() + via(bridge) + ff_headers(headers) + [url]
     try:
         r = subprocess.run(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=timeout)
     except subprocess.TimeoutExpired:
         raise OSError('probe timed out')
     if r.returncode != 0:
-        msg = redact(r.stderr.decode('utf8', 'replace').strip().splitlines()[-1:] or ['ffprobe failed'], url)[0]
+        msg = '; '.join(redact(r.stderr.decode('utf8', 'replace').strip().splitlines()[-2:] or ['ffprobe failed'], url))
+        if bridge is not None and bridge.why():
+            msg += ' (' + bridge.why()[-160:] + ')'
         if re.search(r'40[134]|410|Invalid data|not found', msg):
             raise Unsupported('the file did not open: ' + msg)
         raise OSError('probe: ' + msg)
@@ -601,10 +876,10 @@ class TSDemux:
 
 
 # ---------------------------------------------------------------- fetch
-def ffmpeg_cmd(ffmpeg, url, headers, start_ms, vidx, aidx, audio):
+def ffmpeg_cmd(ffmpeg, url, headers, start_ms, vidx, aidx, audio, bridge=None):
     c = [ffmpeg, '-nostdin', '-hide_banner', '-loglevel', 'error', '-user_agent', UA,
          '-reconnect', '1', '-reconnect_streamed', '1', '-reconnect_on_network_error', '1', '-reconnect_delay_max', '15',
-         '-rw_timeout', '30000000'] + tls_opts() + ff_headers(headers)
+         '-rw_timeout', '30000000'] + tls_opts() + via(bridge) + ff_headers(headers)
     if start_ms > 0:
         c += ['-ss', f'{start_ms / 1000:.3f}']
     c += ['-copyts', '-i', url, '-map', f'0:{vidx}', '-c:v', 'copy', '-bsf:v', 'h264_mp4toannexb']
@@ -658,11 +933,12 @@ def fetch(a):
     title = str(src.get('title') or '')[:200]
     w = Window(*(a.stream or (360000, 45000)), play=a.start_ms)
     w.listen(sys.stdin)
+    bridge = Bridge(a.lease or LEASE)
     try:
         info = None
         for k in range(3):
             try:
-                info = probe(a.ffprobe, url, headers)
+                info = probe(a.ffprobe, url, headers, bridge=bridge)
                 break
             except OSError as e:
                 if k == 2:
@@ -778,7 +1054,7 @@ def fetch(a):
     try:
         while True:
             demux = TSDemux(on_video, on_audio)
-            cmd = ffmpeg_cmd(a.ffmpeg, url, headers, at_ms, v['index'], au['index'], roll is not None)
+            cmd = ffmpeg_cmd(a.ffmpeg, url, headers, at_ms, v['index'], au['index'], roll is not None, bridge)
             p = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
             errs = []
             threading.Thread(target=lambda: errs.extend(redact(p.stderr.read().decode('utf8', 'replace').splitlines(), url)[-5:]),
@@ -807,6 +1083,8 @@ def fetch(a):
             if code == 0 and st['started']:
                 break
             msg = '; '.join(errs)[-300:] or f'ffmpeg exit {code}'
+            if bridge.why():
+                msg += ' (' + bridge.why()[-160:] + ')'
             if not st['started'] and re.search(r'Invalid data|codec|not supported|Unsupported', msg):
                 fail(f'unsupported: {msg}')
             tries = tries + 1 if got == 0 else 1
@@ -840,7 +1118,7 @@ def fetch(a):
 
 def probe_cmd(a):
     try:
-        info = probe(a.ffprobe, a.id, {})
+        info = probe(a.ffprobe, a.id, {}, bridge=Bridge(a.lease or LEASE))
         v, au = pick(info)
         print(json.dumps({'ok': True, 'video': f"{v.get('codec_name')} {v.get('width')}x{v.get('height')} {v.get('pix_fmt')}",
                           'audio': f"{au.get('codec_name')} {au.get('channels')}ch {(au.get('tags') or {}).get('language', '')}",

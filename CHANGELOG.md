@@ -18,3 +18,10 @@ First version, forked from RideTube (app 0.7.4, jap-ridetube-d 0.5.15; its histo
 
 - Addon requests follow https redirects: Cinemeta's Movies and Series catalogs answer with a redirect to its CDN, so
   those pages said the addons were not reachable while search worked.
+
+## kn-kino-d 0.1.2
+
+- FFmpeg reaches the internet through a small proxy inside the fetcher: names are looked up with the uplink's DNS
+  servers (the head unit's own resolver answers no internet names) and the Store's proxy setting is honoured. Plays
+  failed with "net: probe: <url>: Input/output error".
+- A failed open now says more: FFmpeg's last two lines and the proxy's own reason.
