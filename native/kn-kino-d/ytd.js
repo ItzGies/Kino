@@ -26,7 +26,7 @@ const MEDIA_FILES = ['audio.m4a', 'index.bin', 'video.h264'];
 const VIDEO_DIR_MODE = 0o711;
 // thumb.rgba length -> [w, h]: 160x90 in caches from older proxies, 320x180 since 0.1.6
 const THUMB_SIZES = { 57600: [160, 90], 230400: [320, 180] };
-const VERSION = '0.1.0';   // component.json's (test_ytd.js checks): sent with a log report
+const VERSION = '0.1.1';   // component.json's (test_ytd.js checks): sent with a log report
 // the day this build was released (UTC), bumped with VERSION at each release (tools/release.py refuses one in the
 // future). A head unit clock before it is provably wrong: only then does TLS skip the certificate dates (certTime)
 const BUILT = '2026-11-29';
@@ -408,7 +408,7 @@ function fetchRequest(o, uid, req) {
             try { r = JSON.parse(Buffer.concat(chunks).toString('utf8')); } catch (e) { /* none */ }
             if (!r) return finish(new Error('fetch helper gave no answer'));
             if (r.error) return finish(new Error(r.error));
-            return finish(null, { status: r.status, body: String(r.body) });
+            return finish(null, Object.assign({ status: r.status, body: String(r.body) }, typeof r.location === 'string' ? { location: r.location } : {}));
         });
         child.stdin.end(JSON.stringify(req));
     });
@@ -460,7 +460,9 @@ function ytRequest(method, url, headers, body, timeoutMs, lookup, via) {
                     if (done) return;
                     done = true;
                     clearTimeout(timer);
-                    resolve({ status: res.statusCode, body: Buffer.concat(chunks).toString('utf8') });
+                    const r = { status: res.statusCode, body: Buffer.concat(chunks).toString('utf8') };
+                    if (typeof res.headers.location === 'string') r.location = res.headers.location.slice(0, 2048);   // (Kino follows https redirects)
+                    resolve(r);
                 });
                 res.on('error', fail);
             });

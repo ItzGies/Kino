@@ -47,7 +47,8 @@ const server = http.createServer((req, res) => {
     if (u === '/a/manifest.json') return json({ id: 'test.catalog', name: 'Test catalog', version: '1.0.0', types: ['movie', 'series'], idPrefixes: ['tt'], resources: ['catalog', 'meta'],
         catalogs: [{ type: 'movie', id: 'top', name: 'Popular', extra: [{ name: 'search' }, { name: 'skip' }] }, { type: 'series', id: 'top', name: 'Popular', extra: [{ name: 'search' }] },
             { type: 'movie', id: 'year', name: 'New', extra: [{ name: 'genre', isRequired: true }] }] });
-    if (/^\/a\/catalog\/(movie|series)\/top\.json$/.test(u)) return json({ metas: metas[u.split('/')[3]] });
+    if (/^\/a\/catalog\/(movie|series)\/top\.json$/.test(u)) { res.writeHead(302, { Location: '/cdn' + u }); return res.end(); }   // as Cinemeta's
+    if (/^\/cdn\/a\/catalog\/(movie|series)\/top\.json$/.test(u)) return json({ metas: metas[u.split('/')[4]] });
     if (/^\/a\/catalog\/(movie|series)\/top\/search=/.test(u)) return json({ metas: metas[u.split('/')[3]] });
     if (u === '/a/meta/series/tt0000002.json') return json({ meta: Object.assign({}, metas.series[0], { videos: [
         { id: 'tt0000002:1:2', season: 1, episode: 2, name: 'Two', released: '2020-01-08T00:00:00.000Z' },

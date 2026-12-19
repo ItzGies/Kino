@@ -13,3 +13,8 @@ First version, forked from RideTube (app 0.7.4, jap-ridetube-d 0.5.15; its histo
 - Up next for series episodes; subtitles from addons.
 - Removed: the YouTube account, feeds, comments, Ask/Gemini, SponsorBlock, downloads, yt-dlp, the log relay.
 - Not yet run on a car.
+
+## kn-kino-d 0.1.1
+
+- Addon requests follow https redirects: Cinemeta's Movies and Series catalogs answer with a redirect to its CDN, so
+  those pages said the addons were not reachable while search worked.

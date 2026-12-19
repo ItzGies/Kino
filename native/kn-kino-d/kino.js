@@ -134,10 +134,18 @@ Kino.prototype.put = function (k, v) {
     return k;
 };
 // GET url as JSON (the fetch uid's helper: the uplink's DNS, the Store's proxy), kept keepMs
+// https redirects are followed (3 at most): Cinemeta's catalogs answer 302 to cinemeta-catalogs.strem.io
 Kino.prototype.get = async function (url, keepMs) {
     const c = this.cache[url];
     if (keepMs && c && Date.now() - c.t < keepMs) return c.j;
-    const r = await this.d.opts.ytRequest('GET', url, { Accept: 'application/json' }, null, REQ_MS);
+    let r, at = url;
+    for (let hop = 0; ; hop++) {
+        r = await this.d.opts.ytRequest('GET', at, { Accept: 'application/json' }, null, REQ_MS);
+        if (!(r.status >= 301 && r.status <= 308 && r.status !== 304) || hop >= 3) break;
+        const next = r.location ? require('url').resolve(at, r.location) : '';
+        if (!/^https:\/\//.test(next) && !/^http:\/\/(127\.0\.0\.1|localhost)[:/]/.test(next)) throw new Error('redirect to ' + (next ? 'a non-https address' : 'nowhere'));
+        at = next;
+    }
     if (r.status !== 200) throw new Error('http ' + r.status);
     const j = JSON.parse(r.body);
     if (keepMs) {
