@@ -879,7 +879,14 @@ def main(argv=None):
         ap.add_argument(o)
     for o in ('--avc1', '--no-cert-time', '--json'):
         ap.add_argument(o, action='store_true')
+    argv = list(sys.argv[1:] if argv is None else argv)
+    rest = []
+    if '--' in argv:   # the daemon's "... -- <id> <dir>" (argparse in Python 3.12 refuses it after optional positionals)
+        i = argv.index('--')
+        argv, rest = argv[:i], argv[i + 1:]
     a = ap.parse_args(argv)
+    if rest:
+        a.id, a.dir = (rest + [None, None])[:2]
     if a.cmd == 'probe':
         return probe_cmd(a)
     if a.cmd == 'check':

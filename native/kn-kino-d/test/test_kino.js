@@ -25,7 +25,7 @@ const ytlog = path.join(tmp, 'ytdec.calls');
     .forEach((f) => fs.writeFileSync(path.join(srcGen, f), JSON.stringify({ name: f })));
 process.env.FAKE_YTDEC_LOG = ytlog;
 const which = (x) => cp.execSync('command -v ' + x, { shell: '/bin/sh' }).toString().trim();   // (the fetcher's env has no PATH)
-const FF = which('ffmpeg'), PY = which('python3');   // the system's FFmpeg makes the test media
+const FF = which('ffmpeg'), PY = process.env.KINO_PYTHON || which('python3');   // the system's FFmpeg makes the test media
 // the FFmpeg the fetcher runs (kn-ffmpeg's build in CI), else the system's
 const FETCH_FF = process.env.KINO_FFMPEG || FF, FETCH_FP = process.env.KINO_FFPROBE || which('ffprobe');
 const SPEED = 10;
