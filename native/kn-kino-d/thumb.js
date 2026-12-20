@@ -88,16 +88,45 @@ function avatarWhere(u) {
 
 module.exports = { thumbRgba, uplinkLookup, avatarWhere };
 
-if (require.main === module) {
-    const fail = (m) => { process.stderr.write('thumb: ' + m + '\n'); process.exit(1); };
-    const a = process.argv.slice(2);
+// one picture: argv-style args ([id] | ['--url'|'--poster'|'--avatar', url] [, '--lease', path]) -> RGBA
+function job(a) {
     const av = a[0] === '--avatar', poster = a[0] === '--poster', url = a[0] === '--url' || poster, id = av || url ? null : a[0];
     const um = url ? /^https:\/\/([a-z0-9.-]{1,253})(:\d{1,5})?(\/[^\s]{0,1500})$/i.exec(a[1] || '') : null;
     const where = av ? avatarWhere(a[1]) : url ? (um ? [um[1], um[3]] : null) : ['i.ytimg.com', '/vi/' + id + '/mqdefault.jpg'];
     const li = a.indexOf('--lease');
-    if (av || url ? !where : !/^[A-Za-z0-9_-]{11}$/.test(id || '')) fail(av ? 'bad avatar' : url ? 'bad url' : 'bad id');
-    if (li > 0 && !a[li + 1]) fail('--lease needs a path');
-    fetchJpeg(where[0], where[1], uplinkLookup(li > 0 ? a[li + 1] : undefined), proxy.fromEnv(), url ? 0 : undefined)
-        .then((jpeg) => { const b = av ? thumbRgba(jpeg, AV, AV) : poster ? thumbRgba(jpeg, PW, PH, 'cover') : thumbRgba(jpeg, W, H, url); process.stdout.write(b, () => process.exit(0)); })
-        .catch((e) => fail(e.message));
+    if (av || url ? !where : !/^[A-Za-z0-9_-]{11}$/.test(id || '')) return Promise.reject(new Error(av ? 'bad avatar' : url ? 'bad url' : 'bad id'));
+    if (li > 0 && !a[li + 1]) return Promise.reject(new Error('--lease needs a path'));
+    return fetchJpeg(where[0], where[1], uplinkLookup(li > 0 ? a[li + 1] : undefined), proxy.fromEnv(), url ? 0 : undefined)
+        .then((jpeg) => (av ? thumbRgba(jpeg, AV, AV) : poster ? thumbRgba(jpeg, PW, PH, 'cover') : thumbRgba(jpeg, W, H, url)));
+}
+
+// --serve: one helper for many pictures (a process start is slow on the head unit). Requests on stdin, one JSON line
+// each: {n, args}; answers on stdout: a JSON line {n, bytes} then those bytes, or {n, error}. Several at once; stdin's
+// end stops it.
+function serve() {
+    let buf = '';
+    process.stdin.setEncoding('utf8');
+    process.stdin.on('data', (c) => {
+        buf += c;
+        let i;
+        while ((i = buf.indexOf('\n')) >= 0) {
+            const line = buf.slice(0, i);
+            buf = buf.slice(i + 1);
+            let m;
+            try { m = JSON.parse(line); } catch (e) { continue; }
+            if (!m || typeof m.n !== 'number' || !Array.isArray(m.args)) continue;
+            job(m.args.map(String)).then(
+                (b) => process.stdout.write(Buffer.concat([Buffer.from(JSON.stringify({ n: m.n, bytes: b.length }) + '\n'), b])),
+                (e) => process.stdout.write(JSON.stringify({ n: m.n, error: String((e && e.message) || e).slice(0, 200) }) + '\n'));
+        }
+    });
+    process.stdin.on('end', () => process.exit(0));
+}
+
+module.exports.job = job;
+
+if (require.main === module) {
+    const a = process.argv.slice(2);
+    if (a[0] === '--serve') serve();
+    else job(a).then((b) => process.stdout.write(b, () => process.exit(0)), (e) => { process.stderr.write('thumb: ' + e.message + '\n'); process.exit(1); });
 }

@@ -4,7 +4,8 @@
 
 Changes made for one car that the other car still needs (see docs/HANDOFF.md). Remove a line once it is done.
 
-- iDrive 8: everything up to Kino app 0.5.0 / kn-kino-d 0.1.7 (the iDrive 8 version does not exist yet).
+- iDrive 8: everything up to Kino app 0.5.1 / kn-kino-d 0.1.8 (the iDrive 8 version does not exist yet). 0.1.8's
+  picture helper is shared code; 0.5.1's known-ids cache is in the iDrive 7 app's model.
 
 ## 0.1.0 (Kino app 0.1.0, kn-kino-d 0.1.0, kn-ffmpeg 6.0.1)
 
@@ -112,3 +113,12 @@ First version, forked from RideTube (app 0.7.4, jap-ridetube-d 0.5.15; its histo
 - Resting on a tile for 0.7 s (was 1 s) looks its streams up ahead (this was not done for Kino before: a press now
   starts without that wait); on a series, its episodes. Nothing is resolved or downloaded ahead.
 - The same addon request asked twice at once is sent once.
+
+## Kino app 0.5.1, kn-kino-d 0.1.8: pictures without a process each
+
+- kn-kino-d: posters and thumbnails go through one `thumb.js --serve` helper kept running, instead of a new Node.js
+  process per picture (a few hundred milliseconds each on the head unit). It stops after a minute without work,
+  starts again when the proxy setting changes, and the one-per-picture way is kept as a fallback. Several pictures
+  are fetched at once through it.
+- App: whether a picture is still wanted is checked against a set of the lists' ids worked out once per change, not
+  the whole list rebuilt and searched for every waiting tile on every frame.

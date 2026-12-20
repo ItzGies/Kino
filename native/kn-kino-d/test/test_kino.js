@@ -288,6 +288,24 @@ async function main() {
         c.send({ cmd: 'addon_add', url: 'http://evil.example/manifest.json' });
         assert.ok(/https/.test((await c.waitFor((x) => x.ev === 'error' && x.cmd === 'addon_add')).msg));
     });
+    await t('pictures: one helper kept running answers many at once; a picture it cannot get fails alone', async () => {
+        const starts = path.join(tmp, 'thumb-starts');
+        fs.writeFileSync(starts, '');
+        const keep = { cmd: d.opts.thumbCmd };
+        d.opts.thumbCmd = [process.execPath, path.join(__dirname, 'fake_thumb_serve.js'), starts];
+        try {
+            const got = await Promise.all([1, 2, 3, 4, 5].map(() => d.thumbFetch(['ok'], 8)));
+            assert.deepStrictEqual(got.map((b) => b.length), [8, 8, 8, 8, 8], 'five answers');
+            assert.ok(new Set(got.map((b) => b[0])).size === 5, 'each its own (answers out of order matched by n)');
+            await assert.rejects(d.thumbFetch(['nope'], 8), /no picture/);
+            assert.strictEqual(fs.readFileSync(starts, 'utf8').length, 1, 'one helper start for all of them');
+            d.thumbW.stop();
+            await sleep(200);
+            d.opts.thumbServe = false;
+            assert.strictEqual((await d.thumbFetch(['ok'], 8)).length, 8, 'one per picture, as before, when switched off');
+            assert.strictEqual(fs.readFileSync(starts, 'utf8').length, 2);
+        } finally { d.opts.thumbCmd = keep.cmd; d.opts.thumbServe = undefined; }
+    });
     await t('unit: ranking, BAD_RE, subtitles parser, offers', async () => {
         const s = (name, title, extra) => Object.assign({ name: name, title: title, url: 'https://x/y' }, extra || {});
         assert.strictEqual(kino.score(s('A', 'Movie.2160p.HEVC'), 720, 0), null);

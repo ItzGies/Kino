@@ -167,7 +167,7 @@ class Model {
     active() { return ACTIVE.indexOf(this.state) >= 0; }
     /** the service answers this (hello's caps: health, related, hist, ytdlp, remote, proxy, stream, download, loop) */
     can(cap) { return this.caps.indexOf(cap) >= 0; }
-    _changed() { this.rev++; }
+    _changed() { this.rev++; this._kc = null; }
     /** Kino: the addon list (asked once a connection), moved and removed by index */
     loadAddons() { if (this.addonsAsked) return false; this.addonsAsked = true; return this.send({ cmd: 'addons' }); }
     removeAddon(i) { return this.send({ cmd: 'addon_remove', i: i }); }
@@ -196,6 +196,7 @@ class Model {
     }
     /** a daemon event */
     onMsg(m) {
+        this._kc = null;   // (whatever it brings: the known ids are worked out again when next asked)
         if (m.ev === 'results') {
             if (this.q !== null && m.q !== undefined && m.q !== this.q) return;     // an older search's answer
             this.searching = false; this.searchError = null;
@@ -361,11 +362,17 @@ class Model {
     }
     /** the videos whose pictures the playlist tiles show */
     _plThumbs() { return ((this.pls && this.pls.items) || []).map((p) => p.thumb).filter(Boolean); }
-    _known(id) { return this._items().some((r) => r.id === id) || this._plThumbs().indexOf(id) >= 0; }
+    // (Kino) the ids the lists hold, as a set worked out once per change: asked for every tile still waiting for its
+    // picture, on every frame, it was the whole list rebuilt and searched each time
+    _known(id) {
+        if (!this._kc) this._kc = new Set(this._items().map((r) => r.id).concat(this._plThumbs()));
+        return this._kc.has(id);
+    }
     /** an item by its id (the first list that has it), or null */
     item(id) { return this._items().find((r) => r.id === id) || null; }
     /** drop the thumbs (and the requests) of ids no list shows any more */
     _prune() {
+        this._kc = null;
         const ids = new Set(this._items().map((r) => r.id).concat(this._plThumbs()));
         Object.keys(this.thumbs).forEach((id) => { if (!ids.has(id)) delete this.thumbs[id]; });
         Object.keys(this.posters).forEach((id) => { if (!ids.has(id)) delete this.posters[id]; });

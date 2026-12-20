@@ -573,6 +573,66 @@ function install(Daemon, Account, h) {
         const height = h.qualityHeight(this.kinoQuality, h.readJson(this.opts.leaseFile));
         return k.streams(e, height, this.kinoAudio || 'orig').catch(() => undefined);
     };
+    // pictures through one thumb.js --serve helper kept running (a Node start costs a few hundred ms on the head unit,
+    // once per picture before); it stops after a minute without work, starts again with a new proxy setting, and the
+    // one-helper-per-picture way is kept for when it cannot run
+    const thumbOnce = P.thumbFetch;
+    P.thumbFetch = function (args, bytes) {
+        if (this.opts.thumbServe === false) return thumbOnce.call(this, args, bytes);
+        return this.thumbAsk(args, bytes).catch((e) => {
+            if (!e.worker) throw e;
+            this.log('thumb helper: ' + e.message + ' (one per picture instead)');
+            return thumbOnce.call(this, args, bytes);
+        });
+    };
+    P.thumbAsk = function (args, bytes) {
+        const env = JSON.stringify(this.proxyEnv());
+        if (this.thumbW && this.thumbW.env !== env) this.thumbW.stop();
+        const w = this.thumbW || (this.thumbW = this.thumbWorker(env));
+        return new Promise((resolve, reject) => {
+            const n = ++w.n;
+            const timer = setTimeout(() => { delete w.wait[n]; reject(new Error('thumb: no answer in 15 s')); }, 15000);
+            w.wait[n] = { bytes: bytes, done: (e, b) => { clearTimeout(timer); delete w.wait[n]; if (e) reject(e); else resolve(b); } };
+            w.idle();
+            try { w.child.stdin.write(JSON.stringify({ n: n, args: args }) + '\n'); } catch (x) { w.fail(x.message); }
+        });
+    };
+    P.thumbWorker = function (env) {
+        const child = this.spawnFetchUid(this.opts.thumbCmd, ['--serve'], true);
+        const w = { child: child, env: env, n: 0, wait: {}, buf: Buffer.alloc(0), head: null, idleT: null };
+        const werr = (m) => { const e = new Error(m); e.worker = true; return e; };
+        w.fail = (m) => {
+            if (this.thumbW === w) this.thumbW = null;
+            clearTimeout(w.idleT);
+            Object.keys(w.wait).forEach((k) => w.wait[k].done(werr(m)));
+        };
+        w.stop = () => { w.fail('stopped'); try { child.stdin.end(); } catch (x) { /* gone */ } setTimeout(() => { try { child.kill('SIGKILL'); } catch (x) { /* gone */ } }, 2000); };
+        w.idle = () => { clearTimeout(w.idleT); w.idleT = setTimeout(() => { if (!Object.keys(w.wait).length) w.stop(); else w.idle(); }, 60000); };
+        child.on('error', (e) => w.fail(e.message));
+        child.on('close', (code, sig) => w.fail('exit ' + (sig || code)));
+        child.stdin.on('error', (e) => w.fail(e.message));
+        child.stderr.on('data', () => {});
+        child.stdout.on('data', (c) => {
+            w.buf = Buffer.concat([w.buf, c]);
+            for (;;) {
+                if (!w.head) {
+                    const i = w.buf.indexOf(10);
+                    if (i < 0) return;
+                    try { w.head = JSON.parse(w.buf.slice(0, i).toString('utf8')); } catch (x) { w.head = null; }
+                    w.buf = w.buf.slice(i + 1);
+                    if (!w.head) continue;
+                    if (w.head.error !== undefined) { const r = w.wait[w.head.n], msg = String(w.head.error); w.head = null; if (r) r.done(new Error('thumb: ' + msg)); continue; }
+                    if (!(w.head.bytes >= 0 && w.head.bytes <= 4e6)) { w.head = null; continue; }
+                }
+                if (w.buf.length < w.head.bytes) return;
+                const b = w.buf.slice(0, w.head.bytes), r = w.wait[w.head.n];
+                w.buf = w.buf.slice(w.head.bytes);
+                w.head = null;
+                if (r) { if (b.length === r.bytes) r.done(null, b); else r.done(new Error('thumb: ' + b.length + ' bytes, not ' + r.bytes)); }
+            }
+        });
+        return w;
+    };
     // a title's poster: 200x300 RGBA (thumb.js --poster), cached beside the 16:9 ones
     P.posterThumb = async function (id) {
         const data = await this.posterData(id);

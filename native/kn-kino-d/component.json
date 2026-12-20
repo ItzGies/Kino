@@ -1,7 +1,7 @@
 {
   "id": "kn-kino-d",
   "kind": "tool",
-  "version": "0.1.7",
+  "version": "0.1.8",
   "license": "GPL-3.0-or-later",
   "title": "Kino service",
   "description": "The car side of Kino, movies and series from Stremio addons: the addons asked from the car (jap-node22's thumbnails, the daemon's own requests, as its internet uid); one http(s) file per play read by ffmpeg (kn-ffmpeg, a minimal FFmpeg) in mgu-python's kinofetch.py; audio through the BMW MediaPlayer in rolling files, video decoded by ytdec into the mgu-render video layer; controlled by the Kino app over /run/kn-kino-d/ctl.sock. Forked from RideTube (jap-ridetube-d).",
