@@ -46,6 +46,10 @@ async function main() {
     tap('ov:q'); await frame(300); await frame(300);
     shot('6b-player-quality', still, true);
     tap('ov:q'); await frame(300);
+    send({ ev: 'langs', id: ep.id, list: ['en', 'fr', 'nl'], cur: 'en', tracks: ['en', 'fr'] });
+    tap('ov:a'); await frame(300); await frame(300);
+    shot('6c-player-audio', still, true);
+    tap('ov:a'); await frame(300);
     tap('ov:close' === 'x' ? 'ov:close' : 'ov:bar'); await frame(100);   // (a press on the bar toggles: once more to play on)
     tap('ov:bar'); await frame(100);
     send({ ev: 'time', elapsed: 1262000, total: 1320000 });

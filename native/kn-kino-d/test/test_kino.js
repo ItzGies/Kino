@@ -64,9 +64,10 @@ const server = http.createServer((req, res) => {
             { name: 'Test 1080p', title: 'Test.Movie.1080p.BluRay.x264.mkv', url: m + 'bad.mkv' },
             { name: 'Test 1080p', title: 'Test.Movie.1080p.x264.mkv 💾 0.1 GB', url: m + 'movie.mkv' },
             { name: 'Test 720p', title: 'Test.Movie.720p.WEB-DL.x264.mkv', url: m + 'movie.mkv' },
+            { name: 'Test 720p', title: 'Test.Movie.720p.FRENCH.x264.mkv \u{1F1EB}\u{1F1F7}', url: m + 'movie.mkv?fr' },
             { name: 'Torrent', title: 'Test.Movie.720p.x264', infoHash: 'abcd' }] });
     }
-    const mm = /^\/m\/([\w.]+)$/.exec(u);
+    const mm = /^\/m\/([\w.]+)(?:\?\w+)?$/.exec(u);
     if (mm && fs.existsSync(path.join(media, mm[1]))) {
         const f = path.join(media, mm[1]), size = fs.statSync(f).size;
         const r = /bytes=(\d+)-(\d*)/.exec(req.headers.range || '');
@@ -208,7 +209,7 @@ async function main() {
         P.files.length = 0;
         c.send({ cmd: 'play', id: movie.id, rect: '1280x720', quality: '1080' });
         await c.waitFor((x) => x.ev === 'state' && x.state === 'playing', 30000);
-        assert.ok(logs.some((l) => /kino: stream 1 of 3 unsupported: video format yuv444p/.test(l)), 'the 1080p one was refused');
+        assert.ok(logs.some((l) => /kino: stream 1 of 4 unsupported: video format yuv444p/.test(l)), 'the 1080p one was refused');
         const qs = c.evs.filter((x) => x.ev === 'qualities');
         assert.ok(qs.length >= 2, 'the quality list, again after the refused stream');
         assert.deepStrictEqual(qs[0].list, ['1080', '720'], 'what the streams offer (not the 4K one)');
@@ -236,6 +237,25 @@ async function main() {
         const st = await c.waitFor((x) => x.ev === 'state' && (x.state === 'idle' || x.state === 'ended' || x.state === 'error'), 60000);
         assert.notStrictEqual(st.state, 'error', JSON.stringify(st));
     });
+    await t('sound language: the labels\' languages listed; French asked: the French stream, from where it was', async () => {
+        c.clear();
+        c.send({ cmd: 'audio_lang', lang: 'orig' });
+        c.send({ cmd: 'play', id: movie.id, rect: '1280x720', quality: '720' });
+        await c.waitFor((x) => x.ev === 'state' && x.state === 'playing', 30000);
+        const l0 = c.evs.filter((x) => x.ev === 'langs').pop();
+        assert.deepStrictEqual(l0.list, ['fr'], 'what the labels name: ' + JSON.stringify(l0));
+        assert.strictEqual(l0.pref, 'orig');
+        assert.notStrictEqual(l0.cur, 'fr', 'the original: not the French dub first');
+        await sleep(1500);
+        c.clear();
+        c.send({ cmd: 'audio_lang', lang: 'fr', now: true });
+        await c.waitFor((x) => x.ev === 'langs' && x.cur === 'fr' && x.pref === 'fr', 30000);
+        await c.waitFor((x) => x.ev === 'state' && x.state === 'playing', 30000);
+        assert.ok(logs.some((l) => /kino: sound in fr/.test(l)), 'asked again in French');
+        c.send({ cmd: 'stop' });
+        await c.waitFor((x) => x.ev === 'state' && (x.state === 'idle' || x.state === 'ended'), 30000);
+        c.send({ cmd: 'audio_lang', lang: 'orig' });
+    });
     await t('Library and My series: what was played here', async () => {
         c.send({ cmd: 'feed', which: 'hist' });
         const f = await c.waitFor((x) => x.ev === 'feed' && x.which === 'hist');
@@ -261,6 +281,11 @@ async function main() {
         assert.ok(kino.score(s('A', 'Movie.1080p.x264'), 1080, 0) > kino.score(s('A', 'Movie.720p.x264'), 1080, 0), '1080 at 1080');
         assert.ok(kino.score(s('A', 'Movie.720p.x264 💾 1.2 GB'), 720, 0) > kino.score(s('A', 'Movie.720p.x264 💾 9 GB'), 720, 0), 'smaller');
         assert.ok(kino.score(s('A', 'Movie.720p.CAM'), 720, 0) < kino.score(s('A', 'Movie.480p.x264'), 720, 0), 'no cams');
+        assert.deepStrictEqual(kino.langsOf('Movie 1080p \u{1F1EC}\u{1F1E7} \u{1F1EB}\u{1F1F7} MULTi'), ['en', 'fr', 'multi']);
+        assert.deepStrictEqual(kino.langsOf('Movie.2020.1080p.DUTCH.x264'), ['nl']);
+        assert.deepStrictEqual(kino.langsOf('It is a movie in it'), [], 'lower-case words are not tags');
+        assert.ok(kino.score(s('A', 'Movie.720p.GERMAN.x264'), 720, 0, 'de') > kino.score(s('A', 'Movie.720p.x264'), 720, 0, 'de'), 'the language asked first');
+        assert.ok(kino.score(s('A', 'Movie.720p.GERMAN.x264'), 720, 0, 'orig') < kino.score(s('A', 'Movie.720p.x264'), 720, 0, 'orig'), 'original: a dub after');
         assert.deepStrictEqual(kino.parseSubs('1\n00:00:01,500 --> 00:00:03,000\n<i>Hello</i>\nthere\n\n2\n00:01:00.000 --> 00:01:02.250\nBye\n'),
             [[1500, 3000, 'Hello\nthere'], [60000, 62250, 'Bye']]);
         assert.ok(kino.offers({ resources: ['stream'], types: ['movie'], idPrefixes: ['tt'] }, 'stream', 'movie', 'tt1'));

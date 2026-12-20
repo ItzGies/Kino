@@ -553,7 +553,7 @@ test('the built package (dist/kn_kino): the car\'s ru_RU table has the menu and 
     const en = table('en_GB'), ru = table('ru_RU'), de = table('sv_SE');
     const spec = JSON.parse(fs.readFileSync(path.join(__dirname, '..', '..', 'apps', 'kn_kino', 'app.json'), 'utf8'));
     const labels = [].concat(...spec.screens.map((sc) => (sc.items || []).map((it) => it[2]).concat((sc.buttons || []).map((b) => b[1]))),
-        ...spec.settings.map((s) => [s.label].concat(s.key === 'language' ? [] : (s.options || []).map((o) => o[1])))).filter((x) => x && !BRAND.test(x) && !/^\d+ %$/.test(x));
+        ...spec.settings.map((s) => [s.label].concat(s.key === 'language' ? [] : s.key === 'audio' ? [s.options[0][1]] : (s.options || []).map((o) => o[1])))).filter((x) => x && !BRAND.test(x) && !/^\d+ %$/.test(x));
     const enValues = Object.keys(en).map((k) => en[k]), ruValues = Object.keys(ru).map((k) => ru[k]);
     labels.forEach((l) => {
         assert.ok(enValues.indexOf(l) >= 0, 'en_GB has ' + l);

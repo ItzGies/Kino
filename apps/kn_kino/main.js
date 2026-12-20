@@ -152,9 +152,11 @@ mgu.run({
         const model = new Model((o) => ctl.send(o), JSON.parse(helloSent));
         // yt-dlp updates (the daemon fetches the newest yt-dlp release itself): the setting, told on connect and on a change
         model.ytdlpAuto = settings.get('ytdlp_auto') !== false;
+        model.audioLang = String(settings.get('audio') || 'orig');   // (Kino) the Sound language, told on connect
         const proxySwitch = followStoreProxy(settings, model);   // the MGU Store's proxy for Kino too (the address is the Store's)
         model.autoDl = Number(settings.get('auto_download')) || 0;   // (0.6.0) new Subscriptions videos kept on the car, on Wi-Fi
-        settings.onChange((key, value) => { if (key === 'ytdlp_auto') model.setYtdlpAuto(value !== false); proxySwitch(key, value); if (key === 'auto_download') model.setAutoDl(value);
+        settings.onChange((key, value) => { if (key === 'audio' && String(value) !== model.audioLang) model.setAudioLang(String(value || 'orig'), true);
+            if (key === 'ytdlp_auto') model.setYtdlpAuto(value !== false); proxySwitch(key, value); if (key === 'auto_download') model.setAutoDl(value);
             if (key === 'subtitles' && value === true && model.id && model.can('subs') && model.can('subs_toggle')) model.send({ cmd: 'subs', on: true }); });
         let mode = 'home', browse = 'home', dirty = true;   // browse: the list the player goes back to
         // the page's loop (ctx.loop, end of run): input that comes through signals, not the kit, kicks it
@@ -829,7 +831,15 @@ mgu.run({
         const paneShown = () => !!paneMode && mode === 'player' && !!model.id && canPane(paneMode) && !noVideo();
         function togglePane(m) { paneMode = paneMode === m ? null : m; paneTop = 0; }
         let ovUntil = 0;
-        let qMenuUntil = 0, qMenuAt = null;   // (Kino) the quality list over the player: open until then; where Quality is (x, y)
+        let qMenuUntil = 0, qMenuAt = null;   // (Kino) a list over the player (Quality or Audio): open until then; its button (x, y)
+        let menuKind = 'q';                   // which: 'q' Quality, 'a' Audio
+        const menuOpen = (k) => Date.now() < qMenuUntil && (!k || menuKind === k);
+        const toggleMenu = (k) => { qMenuUntil = menuOpen(k) ? 0 : Date.now() + 10000; menuKind = k; wake(); };
+        // a language's own name (the Audio list), else its code
+        const LANG_NAMES = { en: 'English', nl: 'Nederlands', fr: 'Français', de: 'Deutsch', es: 'Español', it: 'Italiano', pt: 'Português', pl: 'Polski', ru: 'Русский',
+            ja: '日本語', ko: '한국어', zh: '中文', tr: 'Türkçe', sv: 'Svenska', da: 'Dansk', no: 'Norsk', fi: 'Suomi', cs: 'Čeština', hu: 'Magyar', el: 'Ελληνικά',
+            he: 'עברית', ar: 'العربية', hi: 'हिन्दी', uk: 'Українська', ro: 'Română', bg: 'Български', hr: 'Hrvatski', sr: 'Srpski', sk: 'Slovenčina', sl: 'Slovenščina' };
+        const langName = (l) => (l === 'orig' ? translate('Original') : LANG_NAMES[l] || l.toUpperCase());
         function wake() { ovUntil = Date.now() + OVERLAY_MS; dirty = true; kick(); }
         // the overlay's -10 s / +10 s (#18): a tap (finger or controller press) seeks 10 s; held SKIP_HOLD_MS the
         // button turns into previous / next video, and letting go takes it. skipHold: {dir, armed, t} while held
@@ -1717,7 +1727,7 @@ mgu.run({
          * the page's px (dx, dy). Hidden, the same keys cover the whole screen and only show it again (the
          * controller stays on its key, so a turn or a press wakes it; a tap anywhere too).
          */
-        const OVK = ['ov:back', 'ov:ask', 'ov:notes', 'ov:subs', 'ov:close', 'ov:repeat', 'ov:rw', 'ov:play', 'ov:ff', 'ov:q', 'ov:zoom', 'ov:next', 'ov:bar'];
+        const OVK = ['ov:back', 'ov:ask', 'ov:notes', 'ov:subs', 'ov:close', 'ov:repeat', 'ov:rw', 'ov:play', 'ov:ff', 'ov:a', 'ov:q', 'ov:zoom', 'ov:next', 'ov:bar'];
         const ovKeys = () => {
             const k = OVK.filter((x) => (x !== 'ov:next' || !!creditsNext()) && (x !== 'ov:repeat' || canRepeat()) && (x !== 'ov:notes' || (canPane('comments') && model.id)) && (x !== 'ov:subs' || (model.can('subs') && model.id)) && (x !== 'ov:ask' || (canPane('ask') && model.id)));
             const q = k.indexOf('ov:close');
@@ -1958,20 +1968,25 @@ mgu.run({
                     cv.quad([[x - 1 * dir, cy - 29], [x + 9 * dir, cy - 21], [x - 1 * dir, cy - 13], [x - 1 * dir, cy - 29]], c);
                     cv.text('10', x, cy + 7, 18, c, { literal: true, font: 'bold', align: 'center' });
                 }, skipBtn(dir));
-                skip('ov:rw', cx - (pane ? 180 : 210), -1);
-                ctl('ov:play', cx, cy, 58, () => model.toggle(), (c) => {
+                if (!menuOpen('a')) skip('ov:rw', cx - (pane ? 180 : 210), -1);
+                if (!menuOpen('a')) ctl('ov:play', cx, cy, 58, () => model.toggle(), (c) => {
                     if (model.state === 'paused') tri(cv, cx + 5, cy, 46, c);
                     else { cv.roundRect(cx - 17, cy - 22, 12, 44, 3, c); cv.roundRect(cx + 5, cy - 22, 12, 44, 3, c); }
                 });
-                if (!(Date.now() < qMenuUntil)) skip('ov:ff', cx + (pane ? 180 : 210), 1);   // (under the quality list while it is open)
+                if (!menuOpen()) skip('ov:ff', cx + (pane ? 180 : 210), 1);   // (under an open list)
                 // right: Quality (a press opens the list of what this title's streams offer; a pick starts the video again
                 // there, at the same second) and zoom (fill crops)
-                const qv = String(settings.get('quality') || 'auto'), fl = settings.get('fill') !== false, qx = SW - (pane ? 260 : 330), zx = SW - (pane ? 110 : 150);
+                const qv = String(settings.get('quality') || 'auto'), fl = settings.get('fill') !== false, qx = SW - (pane ? 260 : 290), zx = SW - (pane ? 110 : 140), ax = SW - (pane ? 410 : 440);
                 const ql = model.qualityList(), qcur = ql && ql.cur;
-                ctl('ov:q', qx, cy, 42, () => { qMenuUntil = Date.now() < qMenuUntil ? 0 : Date.now() + 10000; wake(); },
+                // (Kino) Audio: the sound language heard (its code), a press lists the ones this title offers
+                const al = model.langList(), av = String(settings.get('audio') || 'orig'), acur = al && al.cur;
+                ctl('ov:a', ax, cy, 42, () => toggleMenu('a'), (c) => cv.text(acur ? acur.toUpperCase() : av === 'orig' ? translate('Orig.') : av.toUpperCase(), ax, cy + 8, 22, c, { literal: true, font: 'bold', align: 'center' }));
+                cv.text(translate('Audio'), ax, cy + 76, 22, '#dddddd', { literal: true, align: 'center' });
+                if (menuKind === 'a') qMenuAt = [ax, cy];
+                ctl('ov:q', qx, cy, 42, () => toggleMenu('q'),
                     (c) => cv.text(qcur ? qcur + 'p' : qv === 'auto' ? translate('Auto') : qv + 'p', qx, cy + 8, 22, c, { literal: true, font: 'bold', align: 'center' }));
                 cv.text(qv === 'auto' && qcur ? translate('Auto') : translate('Quality'), qx, cy + 76, 22, '#dddddd', { literal: true, align: 'center' });
-                qMenuAt = [qx, cy];
+                if (menuKind === 'q') qMenuAt = [qx, cy];
                 ctl('ov:zoom', zx, cy, 42, () => { settings.set('fill', !fl); model.fill(!fl); }, (c) => {
                     cv.strokeRoundRect(zx - 22, cy - 15, 44, 30, 4, 3, c);
                     if (fl) cv.fillRect(zx - 22, cy - 15, 44, 30, c); else cv.fillRect(zx - 12, cy - 15, 24, 30, c);
@@ -2026,37 +2041,47 @@ mgu.run({
             }
             if (pane) drawPane(cv, SW, FW - SW, SH, tg, run, s);
             if (live && !ask) nextPill(cv, SW - (pane ? 0 : 0), SH, tg, run, true);
-            if (live && Date.now() < qMenuUntil && qMenuAt) qualityMenu(cv, qMenuAt[0], qMenuAt[1], SH, tg, run);
+            if (live && menuOpen() && qMenuAt) (menuKind === 'a' ? audioMenu : qualityMenu)(cv, qMenuAt[0], qMenuAt[1], SH, tg, run);
             else if (!live) qMenuUntil = 0;
             if (barT) barT();
             hmiIcons(cv);
         }
-        // (Kino) the quality list beside Quality (x, y its middle), left of it: Auto, then the heights this title's streams
-        // offer (all of them when the service has not said), the setting ticked, the one playing marked
-        function qualityMenu(cv, x, y, SH, tg, run) {
-            const ql = model.qualityList(), qv = String(settings.get('quality') || 'auto');
-            const opts = ['auto'].concat(ql && ql.list.length ? ql.list : QUALITIES.slice(1));
-            const RH = 56, w = 300, h = opts.length * RH + 70, x0 = Math.round(x - 60 - w), y0 = Math.max(16, Math.min(SH - 16 - h, Math.round(y - h / 2)));
+        // (Kino) a list beside its button (x, y its middle), left of it: [value, label] rows, the setting ticked, the one
+        // playing marked; a pick closes it
+        function dropdown(cv, x, y, SH, tg, run, title, rows, sel, playing, key, pick) {
+            const RH = 56, w = 320, h = rows.length * RH + 70, x0 = Math.round(x - 60 - w), y0 = Math.max(16, Math.min(SH - 16 - h, Math.round(y - h / 2)));
             cv.roundRect(x0, y0, w, h, 22, '#141b29');
             cv.strokeRoundRect(x0, y0, w, h, 22, 2, '#2c3854');
-            cv.text(translate('Quality'), x0 + 24, y0 + 42, 22, C.dim, LITB);
-            opts.forEach((q, i) => {
-                const ry = y0 + 62 + i * RH, key = 'ov:qm:' + q, f = focusKey === key, on = q === qv;
-                const playing = ql && ql.cur && (q === ql.cur);
+            cv.text(title, x0 + 24, y0 + 42, 22, C.dim, LITB);
+            rows.forEach(([v, label], i) => {
+                const ry = y0 + 62 + i * RH, k = key + v, f = focusKey === k, on = v === sel;
                 if (f) cv.roundRect(x0 + 8, ry, w - 16, RH - 6, 14, '#ffffff');
                 const c = f ? C.bg : '#ffffff';
-                cv.text(q === 'auto' ? translate('Auto') : q + 'p', x0 + 60, ry + 38, 26, c, on ? LITB : LIT);
+                cv.text(fit(cv, label, 26, w - 170, on ? LITB : LIT), x0 + 60, ry + 38, 26, c, on ? LITB : LIT);
                 if (on) cv.polyline([[x0 + 24, ry + 28], [x0 + 32, ry + 36], [x0 + 46, ry + 20]], 4, f ? C.bg : C.red);
-                if (playing) {
+                if (playing && v === playing) {
                     const t = translate('Playing'), tw = cv.textWidth(t, 16, LITB) + 20;
                     cv.roundRect(x0 + w - 24 - tw, ry + 14, tw, 26, 13, f ? C.bg : '#ffffff1f');
                     cv.text(t, x0 + w - 24 - tw / 2, ry + 32, 16, f ? '#ffffff' : C.cyan, Object.assign({}, LITB, { align: 'center' }));
                 }
-                tg(x0 + 8, ry, w - 16, RH - 6, run(() => {
-                    qMenuUntil = 0;
-                    if (q !== qv) { settings.set('quality', q); model.quality(q); }
-                }), key, 14);
+                tg(x0 + 8, ry, w - 16, RH - 6, run(() => { qMenuUntil = 0; if (v !== sel) pick(v); }), k, 14);
             });
+        }
+        // Quality: Auto, then the heights this title's streams offer (all of them when the service has not said)
+        function qualityMenu(cv, x, y, SH, tg, run) {
+            const ql = model.qualityList(), qv = String(settings.get('quality') || 'auto');
+            const opts = ['auto'].concat(ql && ql.list.length ? ql.list : QUALITIES.slice(1));
+            dropdown(cv, x, y, SH, tg, run, translate('Quality'), opts.map((q) => [q, q === 'auto' ? translate('Auto') : q + 'p']), qv, ql && ql.cur, 'ov:qm:',
+                (q) => { settings.set('quality', q); model.quality(q); });
+        }
+        // Audio: Original (the film's own sound), then the languages the streams' labels name and the file's tracks
+        // (with none named: the setting's languages), the setting ticked, the one heard marked
+        function audioMenu(cv, x, y, SH, tg, run) {
+            const al = model.langList(), av = String(settings.get('audio') || 'orig');
+            const named = al && al.list.length ? al.list.slice(0, 6) : ['en', 'nl', 'fr', 'de', 'es'];
+            if (av !== 'orig' && named.indexOf(av) < 0) named.push(av);
+            dropdown(cv, x, y, SH, tg, run, translate('Sound language'), [['orig', langName('orig')]].concat(named.map((l) => [l, langName(l)])), av, al && al.cur, 'ov:am:',
+                (l) => { settings.set('audio', l); if (model.audioLang !== l) model.setAudioLang(l, true); });
         }
         // the side pane at x0, w wide: its title and a close button, then its lines from paneTop (Ask: YouTube's "Ask
         // Gemini" line under them); the knob turned on it or a finger moving it scrolls it, a tap on an error asks again

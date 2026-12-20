@@ -440,6 +440,22 @@ def probe(ffprobe, url, headers, timeout=45, bridge=None):
     return json.loads(r.stdout.decode('utf8'))
 
 
+# ISO 639-2 (MKV/MP4 track tags: eng, fre/fra, dut/nld, ger/deu...) -> 639-1 (the app's)
+ISO2 = {'eng': 'en', 'fre': 'fr', 'fra': 'fr', 'dut': 'nl', 'nld': 'nl', 'ger': 'de', 'deu': 'de', 'spa': 'es', 'ita': 'it',
+        'por': 'pt', 'pol': 'pl', 'rus': 'ru', 'jpn': 'ja', 'kor': 'ko', 'chi': 'zh', 'zho': 'zh', 'tur': 'tr', 'swe': 'sv',
+        'dan': 'da', 'nor': 'no', 'nob': 'no', 'fin': 'fi', 'cze': 'cs', 'ces': 'cs', 'hun': 'hu', 'gre': 'el', 'ell': 'el',
+        'heb': 'he', 'ara': 'ar', 'hin': 'hi', 'ukr': 'uk', 'rum': 'ro', 'ron': 'ro', 'bul': 'bg', 'hrv': 'hr', 'srp': 'sr',
+        'slo': 'sk', 'slk': 'sk', 'slv': 'sl', 'tha': 'th', 'vie': 'vi', 'ind': 'id', 'tam': 'ta', 'tel': 'te', 'cat': 'ca'}
+
+
+def track_lang(s):
+    """a stream's language tag as 639-1, or '' (und / none)"""
+    t = str((s.get('tags') or {}).get('language', '')).lower().strip()
+    if len(t) == 2:
+        return t
+    return ISO2.get(t[:3], '')
+
+
 def pick(info, lang=None):
     """(video stream, audio stream, reasons) or raises Unsupported: H.264 8-bit 4:2:0 up to 1080p, and some audio."""
     vs = [s for s in info.get('streams', []) if s.get('codec_type') == 'video'
@@ -457,11 +473,9 @@ def pick(info, lang=None):
     if not aus:
         raise Unsupported('no audio')
 
-    def tag_lang(s):
-        return str((s.get('tags') or {}).get('language', '')).lower()[:2]
     a = None
-    if lang:
-        a = next((s for s in aus if tag_lang(s) == lang[:2].lower()), None)
+    if lang and lang != 'orig':   # orig: the file's default track (the film's own sound, as its maker set it)
+        a = next((s for s in aus if track_lang(s) == lang[:2].lower()), None)
     if a is None:
         a = next((s for s in aus if (s.get('disposition') or {}).get('default')), aus[0])
     return v, a
@@ -1022,7 +1036,9 @@ def fetch(a):
     base_ms = max(0, int(float(fmt.get('start_time') or 0) * 1000))
     chapters = [[max(0, int(float(c.get('start_time', 0)) * 1000)), str((c.get('tags') or {}).get('title', ''))[:80]]
                 for c in (info.get('chapters') or [])][:100]   # [[start_ms, title]], as ytfetch.py's (the app's chapters)
-    emit(ev='meta', title=title, duration_s=round(dur), chapters=chapters)
+    aus = [s for s in info.get('streams', []) if s.get('codec_type') == 'audio']
+    emit(ev='meta', title=title, duration_s=round(dur), chapters=chapters,
+         audios=[x for x in dict.fromkeys(track_lang(s) for s in aus) if x], audio=track_lang(au))
     bitrate = int(fmt.get('bit_rate') or 0) or (int(fmt.get('size') or 0) * 8 / dur if dur else 0)
     vdir, stored, punch, why = plan_store(a, d, bitrate)
     fps = fps_of(v)

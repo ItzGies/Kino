@@ -2,7 +2,7 @@
   "id": "kn_kino",
   "title": "Kino",
   "description": "Movies and series in the car, from Stremio addons (Cinemeta's catalogs built in; add stream addons from the phone page): the sound through the car's media player, the picture only while parked (a podcast view while driving). Needs the kn-kino-d tool.",
-  "version": "0.3.1",
+  "version": "0.4.0",
   "license": "GPL-3.0-or-later",
   "vendor": "custom",
   "loggingId": "OAK7",
@@ -253,6 +253,54 @@
         [
           "360",
           "360p (least data)"
+        ]
+      ]
+    },
+    {
+      "key": "audio",
+      "label": "Sound language",
+      "type": "choice",
+      "default": "orig",
+      "options": [
+        [
+          "orig",
+          "Original"
+        ],
+        [
+          "en",
+          "English"
+        ],
+        [
+          "nl",
+          "Nederlands"
+        ],
+        [
+          "fr",
+          "Français"
+        ],
+        [
+          "de",
+          "Deutsch"
+        ],
+        [
+          "es",
+          "Español"
+        ],
+        [
+          "it",
+          "Italiano"
+        ],
+        [
+          "pt",
+          "Português"
+        ],
+        [
+          "pl",
+          "Polski"
+        ],
+        [
+          "ru",
+          "Русский"
         ]
       ]
     },

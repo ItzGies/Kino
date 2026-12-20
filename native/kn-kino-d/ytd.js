@@ -26,7 +26,7 @@ const MEDIA_FILES = ['audio.m4a', 'index.bin', 'video.h264'];
 const VIDEO_DIR_MODE = 0o711;
 // thumb.rgba length -> [w, h]: 160x90 in caches from older proxies, 320x180 since 0.1.6
 const THUMB_SIZES = { 57600: [160, 90], 230400: [320, 180] };
-const VERSION = '0.1.5';   // component.json's (test_ytd.js checks): sent with a log report
+const VERSION = '0.1.6';   // component.json's (test_ytd.js checks): sent with a log report
 // the day this build was released (UTC), bumped with VERSION at each release (tools/release.py refuses one in the
 // future). A head unit clock before it is provably wrong: only then does TLS skip the certificate dates (certTime)
 const BUILT = '2026-11-29';
@@ -3393,6 +3393,7 @@ Daemon.prototype.fetchVideo = function (id, dir, how, at) {
                 if (m.title) this.cur.title = String(m.title);
                 if (m.duration_s > 0) this.cur.durationMs = m.duration_s * 1000;
                 if (Array.isArray(m.chapters)) this.cur.chapters = m.chapters;
+                if (Array.isArray(m.audios)) { this.cur.audios = m.audios.filter((l) => /^[a-z]{2}$/.test(l)); this.cur.audio = /^[a-z]{2}$/.test(m.audio) ? m.audio : null; if (this.kinoLangs) this.kinoLangs(); }
             } else if (m.ev === 'captions') this.loadCaptions(id);
             else if (m.ev === 'audio') pct(0.7 * (Number(m.pct) || 0));
             else if (m.ev === 'audio_head' && Number(m.ms) > 0) {

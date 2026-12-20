@@ -22,6 +22,7 @@ async function main() {
     await t('hello and the first page: the Kino caps asked, no YouTube account asked for', async () => {
         assert.ok(last('hello'), 'hello sent');
         assert.ok(!d.got.some((m) => m.cmd === 'auth'), 'no sign-in started');
+        assert.ok(d.got.some((m) => m.cmd === 'audio_lang' && m.lang === 'orig' && !m.now), 'the Sound language told on connect');
     });
     await t('the top bar: Movies, Series, Library, My series, Addons, then Settings and Search; first for the knob', async () => {
         const rail = keys().filter((k) => /^rail:/.test(k));
@@ -101,6 +102,19 @@ async function main() {
         tap('ov:q'); await frame(400);
         assert.deepStrictEqual(keys().filter((k) => /^ov:qm:/.test(k)), ['ov:qm:auto', 'ov:qm:1080', 'ov:qm:720', 'ov:qm:480', 'ov:qm:360'], 'another title\'s list is not this one\'s: all of them');
         tap('ov:q'); await frame(300);
+    });
+    await t('Audio: the languages the streams and the file offer; a pick asks for the title again in it', async () => {
+        send({ ev: 'langs', id: ep2, list: ['en', 'fr'], cur: 'en', tracks: ['en'] });
+        tap('ov:a'); await frame(400);
+        assert.deepStrictEqual(keys().filter((k) => /^ov:am:/.test(k)), ['ov:am:orig', 'ov:am:en', 'ov:am:fr']);
+        assert.ok(keys().indexOf('ov:play') < 0 && keys().indexOf('ov:q') >= 0, 'Play out from under the list, Quality still there');
+        d.got.length = 0;
+        tap('ov:am:fr'); await frame(400);
+        assert.deepStrictEqual(d.got.filter((m) => m.cmd === 'audio_lang').map((m) => [m.lang, m.now]), [['fr', true]]);
+        assert.ok(!keys().some((k) => /^ov:am:/.test(k)), 'closed');
+        tap('ov:a'); await frame(300);
+        assert.ok(keys().indexOf('ov:am:fr') >= 0, 'French ticked stays listed');
+        tap('ov:am:orig'); await frame(300);
     });
     await t('Next episode: a movie never offers it', async () => {
         send({ ev: 'state', state: 'playing', pct: null, id: id('m' + MOVIES[1][0]), title: MOVIES[1][0], buffering: false });

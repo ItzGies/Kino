@@ -66,6 +66,36 @@ function posterOf(meta) {
     if (/^https:\/\//.test(meta.poster || '')) return meta.poster;
     return /^tt\d+$/.test(meta.id) ? 'https://images.metahub.space/poster/medium/' + meta.id + '/img' : null;
 }
+// the sound languages a stream's label names (639-1 codes; 'multi' for several): flags, names, release tags
+const FLAG = { GB: 'en', US: 'en', AU: 'en', FR: 'fr', DE: 'de', AT: 'de', NL: 'nl', ES: 'es', MX: 'es', IT: 'it', PT: 'pt', BR: 'pt',
+    PL: 'pl', RU: 'ru', UA: 'uk', JP: 'ja', KR: 'ko', CN: 'zh', TW: 'zh', TR: 'tr', SE: 'sv', DK: 'da', NO: 'no', FI: 'fi',
+    CZ: 'cs', HU: 'hu', GR: 'el', IL: 'he', SA: 'ar', IN: 'hi', RO: 'ro', BG: 'bg', HR: 'hr', RS: 'sr', TH: 'th', VN: 'vi' };
+const LANG_WORDS = [
+    ['en', /\b(english|eng)\b/i], ['fr', /\b(french|fran[cç]ais|truefrench|vff|vfq|vf2?)\b/i], ['de', /\b(german|deutsch)\b/i],
+    ['nl', /\b(dutch|nederlands|vlaams|flemish)\b/i], ['es', /\b(spanish|espa[nñ]ol|castellano|latino)\b/i], ['it', /\b(italian|italiano)\b/i],
+    ['pt', /\b(portuguese|portugu[eê]s|dublado)\b/i], ['pl', /\b(polish|polski|lektor)\b/i], ['ru', /\b(russian|rus)\b/i],
+    ['ja', /\b(japanese|jpn)\b/i], ['ko', /\b(korean|kor)\b/i], ['hi', /\b(hindi)\b/i], ['tr', /\b(turkish|t[uü]rk[cç]e)\b/i],
+    ['multi', /\b(multi|dual[ .-]?audio)\b/i],
+];
+const LANG_TAGS = { ENG: 'en', FRE: 'fr', FR: 'fr', GER: 'de', DE: 'de', NL: 'nl', ITA: 'it', SPA: 'es', ESP: 'es', PL: 'pl', RUS: 'ru', JPN: 'ja', KOR: 'ko', HIN: 'hi', TUR: 'tr' };
+function langsOf(text) {
+    const out = [], add = (l) => { if (l && out.indexOf(l) < 0) out.push(l); };
+    const t = String(text || '');
+    const re = /([\u{1F1E6}-\u{1F1FF}])([\u{1F1E6}-\u{1F1FF}])/gu;   // a flag: two regional indicator letters
+    let m;
+    while ((m = re.exec(t))) add(FLAG[String.fromCharCode(m[1].codePointAt(0) - 0x1F1E6 + 65, m[2].codePointAt(0) - 0x1F1E6 + 65)]);
+    LANG_WORDS.forEach(([l, r]) => { if (r.test(t)) add(l); });
+    (t.match(/\b[A-Z]{2,3}\b/g) || []).forEach((w) => add(LANG_TAGS[w]));   // (upper case only: "IT", "DE" as words are not tags)
+    return out;
+}
+// how a stream's languages suit the sound asked for: orig (the film's own) or a 639-1 code
+function langScore(langs, pref) {
+    const named = langs.filter((l) => l !== 'multi');
+    if (!pref || pref === 'orig') return langs.indexOf('multi') >= 0 ? 5 : named.length && named.indexOf('en') < 0 ? -15 : 0;
+    if (named.indexOf(pref) >= 0) return 45;
+    if (langs.indexOf('multi') >= 0) return 15;
+    return named.length ? -45 : 0;
+}
 // a stream's height from its label (0: not said)
 function resOf(text) { const r = /\b(2160|1440|1080|720|576|480|360)p\b/i.exec(text || ''); return r ? Number(r[1]) : 0; }
 // SRT or WebVTT -> [[start_ms, end_ms, text]]
@@ -81,7 +111,7 @@ function parseSubs(t) {
     return out;
 }
 // how well a stream suits the car; null: not at all
-function score(s, height, order) {
+function score(s, height, order, pref) {
     if (!s || typeof s.url !== 'string' || !/^https?:\/\//.test(s.url)) return null;   // torrents (infoHash), YouTube, external
     const bh = s.behaviorHints || {};
     const text = [s.name, s.title, s.description, bh.filename].filter((x) => typeof x === 'string').join(' ');
@@ -98,6 +128,7 @@ function score(s, height, order) {
         return m ? Number(m[1]) / (/mb/i.test(m[2]) ? 1000 : 1) : 0;
     })();
     if (gb > 6) sc -= (gb - 6) * 6;                 // a smaller file at the same height: less data, less flash
+    sc += langScore(langsOf(text), pref);
     return sc - order * 2;                          // the addons' order (the user's) breaks ties
 }
 
@@ -314,7 +345,7 @@ Kino.prototype.related = async function (id) {
 // once; once one has answered with something playable, the slower ones get STREAMS_GRACE_MS more, not the whole
 // REQ_MS (a slow addon no longer holds every play). Their answers are kept STREAMS_MS (a quality change, a replay).
 const STREAMS_GRACE_MS = 1500;
-Kino.prototype.streams = async function (e, height) {
+Kino.prototype.streams = async function (e, height, pref) {
     const as = await this.manifests(), all = [], t0 = Date.now();
     let early = null;
     const grace = new Promise((r) => { early = r; });
@@ -323,12 +354,13 @@ Kino.prototype.streams = async function (e, height) {
         try {
             const j = await this.get(baseOf(a.url) + '/stream/' + encodeURIComponent(e.type) + '/' + encodeURIComponent(e.sid) + '.json', STREAMS_MS);
             (Array.isArray(j && j.streams) ? j.streams : []).forEach((s, i) => {
-                const sc = score(s, height || 720, order * 50 + i);
+                const sc = score(s, height || 720, order * 50 + i, pref);
                 if (sc === null) return;
                 const px = s.behaviorHints && s.behaviorHints.proxyHeaders && s.behaviorHints.proxyHeaders.request;
                 const bh = s.behaviorHints || {};
                 all.push({ sc: sc, url: s.url, headers: px && typeof px === 'object' ? px : {}, label: str((s.name || '') + ' ' + (s.title || s.description || ''), 120), addon: str(a.manifest.name, 40),
-                    res: resOf([s.name, s.title, s.description, bh.filename].filter((x) => typeof x === 'string').join(' ')) });
+                    res: resOf([s.name, s.title, s.description, bh.filename].filter((x) => typeof x === 'string').join(' ')),
+                    langs: langsOf([s.name, s.title, s.description, bh.filename].filter((x) => typeof x === 'string').join(' ')) });
             });
             if (all.length) setTimeout(early, STREAMS_GRACE_MS);
         } catch (x) { this.log('kino: streams from ' + str(a.manifest.name, 40) + ': ' + x.message); }
@@ -339,13 +371,17 @@ Kino.prototype.streams = async function (e, height) {
     const out = got.slice(0, CANDS);
     // the heights the streams offer (576p counts as 480p: the setting's steps), for the player's quality list
     out.avail = QSTEPS.filter((q) => all.some((c) => (c.res === 576 ? 480 : c.res) === q)).map(String);
+    // the languages their labels name, most streams first
+    const n = {};
+    all.forEach((c) => c.langs.forEach((l) => { if (l !== 'multi') n[l] = (n[l] || 0) + 1; }));
+    out.langs = Object.keys(n).sort((a, b) => n[b] - n[a]);
     return out;
 };
 // Up next: the next episode's streams asked while this one plays (kept STREAMS_MS), so it starts without that wait
 Kino.prototype.prefetchNext = function (id, height) {
     const e = this.keys[id], list = e && e.t === 'ep' ? this.episodes[e.series] : null;
     const i = list ? list.indexOf(id) : -1, next = i >= 0 ? this.keys[list[i + 1]] : null;
-    if (next) this.streams(next, height).catch(() => undefined);
+    if (next) this.streams(next, height, this.d.kinoAudio).catch(() => undefined);
 };
 Kino.prototype.subtitles = async function (e, hl) {
     const as = await this.manifests(), want = [LANG3[hl] || hl, hl];
@@ -456,6 +492,7 @@ function install(Daemon, Account, h) {
         case 'playlists': return k.playlists();
         case 'playlist': return k.playlist(id);
         case 'related': return k.related(id);
+        case 'audio_lang': return this.kinoAudioLang(m.lang, m.now === true);
         case 'thumb': return m.kind === 'poster' ? this.posterThumb(id) : this.thumb(id);
         case 'prefetch': return undefined;
         case 'addons': return k.sendAddons();
@@ -507,15 +544,21 @@ function install(Daemon, Account, h) {
         // the player shows "Preparing" at once, while the addons are asked (the daemon's own state follows)
         if (!restore) this.emit({ ev: 'state', state: 'preparing', pct: 0, id: id, title: e.label || e.name, buffering: false });
         let cands;
-        try { cands = await k.streams(e, height); } catch (x) { cands = []; }
+        this.kinoQuality = quality;
+        try { cands = await k.streams(e, height, this.kinoAudio || 'orig'); } catch (x) { cands = []; }
+        // a language switch the playing file already has: that file again (its other track)
+        const keep = restore && this.kinoKeep && this.kinoKeep.id === id ? cands.findIndex((c) => c.url === this.kinoKeep.url) : -1;
+        if (keep > 0) cands.unshift(cands.splice(keep, 1)[0]);
+        this.kinoKeep = null;
         if (this.kinoAsk !== ask) return undefined;   // another play meanwhile
         if (!cands.length) {
             this.log('kino: no stream for ' + id);
             return this.emit({ ev: 'error', msg: 'No stream the car can play: add a stream addon with direct (http) links, H.264 up to 1080p' });
         }
         this.log('kino: ' + cands.length + ' streams for ' + id + ' at ' + height + 'p; first from ' + cands[0].addon);
-        this.kinoSrc = { id: id, cands: cands, i: 0, title: e.label || e.name, lang: this.hl, avail: cands.avail || [] };
+        this.kinoSrc = { id: id, cands: cands, i: 0, title: e.label || e.name, lang: this.kinoAudio || 'orig', avail: cands.avail || [], langs: cands.langs || [] };
         this.kinoQualities();
+        this.kinoLangs();
         const r = play.call(this, id, rect, fill, at, quality, skip, restore, noUpscale, next, subs);
         if (e.t === 'ep') {   // the episode list too (a play from Library or Continue watching never opened it)
             const go = () => k.prefetchNext(id, height);
@@ -544,6 +587,7 @@ function install(Daemon, Account, h) {
                 this.log('kino: stream ' + (s.i + 1) + ' of ' + s.cands.length + ' ' + e.message + ' - the next one');
                 s.i++;
                 this.kinoQualities();
+                this.kinoLangs();
                 return this.fetchVideo(id, dir, how === 'again' ? 'again' : undefined, at);
             }
             throw e;
@@ -553,6 +597,29 @@ function install(Daemon, Account, h) {
     P.kinoQualities = function () {
         const s = this.kinoSrc, c = s && s.cands[s.i];
         if (s) this.emit({ ev: 'qualities', id: s.id, list: s.avail, cur: c && c.res ? String(c.res === 576 ? 480 : c.res) : null });
+    };
+    // the player's language list: what the streams' labels name and the tracks the playing file has; the one heard
+    P.kinoLangs = function () {
+        const s = this.kinoSrc, c = s && s.cands[s.i], cur = this.cur && this.cur.id === (s && s.id) ? this.cur : null;
+        if (!s) return;
+        const list = s.langs.slice();
+        ((cur && cur.audios) || []).forEach((l) => { if (list.indexOf(l) < 0) list.push(l); });
+        const named = c ? c.langs.filter((l) => l !== 'multi') : [];
+        const heard = cur && cur.audio ? cur.audio : named.length === 1 ? named[0] : null;
+        this.emit({ ev: 'langs', id: s.id, list: list, cur: heard, pref: this.kinoAudio || 'orig', tracks: (cur && cur.audios) || [] });
+    };
+    // the sound language asked for (the app's Audio setting, on connect and on a change): the playing title again
+    // from where it is when it changes, in that language (the same file when it has that track)
+    P.kinoAudioLang = function (lang, now) {
+        lang = /^(orig|[a-z]{2})$/.test(String(lang)) ? String(lang) : 'orig';
+        const was = this.kinoAudio || 'orig';
+        this.kinoAudio = lang;
+        const c = this.cur, s = this.kinoSrc;
+        if (!now || lang === was || !c || c.stopped || !s || s.id !== c.id) return undefined;
+        const cand = s.cands[s.i];
+        this.kinoKeep = cand && (lang === 'orig' || (c.audios || []).indexOf(lang) >= 0) && (c.audios || []).length > 1 ? { id: c.id, url: cand.url } : null;
+        this.log('kino: sound in ' + lang + (this.kinoKeep ? ' (the same file, its other track)' : ''));
+        return this.refetch(this.kinoQuality, c.height);
     };
     // subtitles: the addons' (OpenSubtitles), in the app's language, kept in memory for this play
     P.fetchCaptions = function (id) {
@@ -688,4 +755,4 @@ function install(Daemon, Account, h) {
     };
 }
 
-module.exports = { install: install, Kino: Kino, score: score, resOf: resOf, posterOf: posterOf, parseSubs: parseSubs, offers: offers, key: key, DEFAULT_ADDONS: DEFAULT_ADDONS, BAD_RE: BAD_RE };
+module.exports = { install: install, Kino: Kino, score: score, resOf: resOf, langsOf: langsOf, langScore: langScore, posterOf: posterOf, parseSubs: parseSubs, offers: offers, key: key, DEFAULT_ADDONS: DEFAULT_ADDONS, BAD_RE: BAD_RE };

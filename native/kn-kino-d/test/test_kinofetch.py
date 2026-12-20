@@ -147,6 +147,15 @@ def main():
             ok(code == 0 and names[-1] == 'done', f'plays to the end (exit {code}, last {names[-1:]}) {err[-300:]}')
             meta = next(e for e in evs if e['ev'] == 'meta')
             ok(meta['duration_s'] == 150, f"meta duration {meta['duration_s']}")
+            ok(isinstance(meta.get('audios'), list) and 'audio' in meta, f"meta tells the file's sound tracks {meta.get('audios')}")
+            import importlib.util
+            spec = importlib.util.spec_from_file_location('kf', FETCH)
+            kf = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(kf)
+            tr = lambda tag, dflt=0: {'codec_type': 'audio', 'tags': {'language': tag}, 'disposition': {'default': dflt}}
+            ok([kf.track_lang(tr(x)) for x in ('eng', 'dut', 'ger', 'spa', 'fr', 'und')] == ['en', 'nl', 'de', 'es', 'fr', ''], 'track tags as 639-1')
+            info = {'streams': [{'codec_type': 'video', 'codec_name': 'h264', 'pix_fmt': 'yuv420p', 'width': 1280, 'height': 720}, tr('eng', 1), tr('dut')]}
+            ok(kf.pick(info, 'nl')[1]['tags']['language'] == 'dut' and kf.pick(info, 'orig')[1]['tags']['language'] == 'eng', 'a Dutch track picked by nl; orig: the default one')
             stream = next(e for e in evs if e['ev'] == 'stream')
             ok(stream['from_ms'] == 0 and stream['codec'] == 'h264', f"stream from {stream['from_ms']}")
             heads = [e for e in evs if e['ev'] == 'audio_head']

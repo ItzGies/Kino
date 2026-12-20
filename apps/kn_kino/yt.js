@@ -120,6 +120,8 @@ class Model {
         this.results = [];           // [{id,title,channel,duration_s}]
         this.thumbs = {};            // id -> { w, h, buf } (RGBA, 160x90 or 320x180), for ids some list shows
         this.posters = {};           // (Kino) id -> { w: 200, h: 300, buf }: a title's poster (thumb kind poster)
+        this.langs = null;           // (Kino) { id, list: 639-1 codes the streams and the file offer, cur: the one heard, pref, tracks }
+        this.audioLang = 'orig';     // (Kino) the Sound language setting: orig or a 639-1 code
         this.qualities = null;       // (Kino) { id, list: ['1080', '720', ...] the playing title's streams offer, cur: the one playing }
         this.pending = new Set();    // ids whose thumb was asked and has not come yet
         this.searchError = null;     // what the last search got instead of results (proxy offline, no answer)
@@ -183,7 +185,7 @@ class Model {
     }
     setConnected(on) {
         this.connected = on;
-        if (on) { this.send(Object.assign({ cmd: 'hello' }, this.hi)); this.send({ cmd: 'status' }); this.send({ cmd: 'auth_status' }); this.send({ cmd: 'positions' }); this.videoOn = null; this._video(); } else {
+        if (on) { this.send(Object.assign({ cmd: 'hello' }, this.hi)); this.send({ cmd: 'audio_lang', lang: this.audioLang }); this.send({ cmd: 'status' }); this.send({ cmd: 'auth_status' }); this.send({ cmd: 'positions' }); this.videoOn = null; this._video(); } else {
             this.caps = []; this.clock = null; this.library = []; this.addons = null; this.addonsAsked = false; this.notes = null; this.ask = null; this.replies = null; this.avPending.clear(); this.moments = null;
             this.searching = false; this.state = 'idle'; this.pending.clear();
             this.auth = { state: 'unknown', code: null, url: null, msg: null };
@@ -206,6 +208,10 @@ class Model {
             if (m.kind === 'poster') { this.pending.delete('p:' + m.id); this.posters[m.id] = { w, h, buf }; this._changed(); return; }
             this.pending.delete(m.id);
             this.thumbs[m.id] = { w, h, buf };
+        } else if (m.ev === 'langs') {
+            if (typeof m.id !== 'string' || !Array.isArray(m.list)) return;
+            const ok = (l) => typeof l === 'string' && /^[a-z]{2}$/.test(l);
+            this.langs = { id: m.id, list: m.list.filter(ok), cur: ok(m.cur) ? m.cur : null, tracks: Array.isArray(m.tracks) ? m.tracks.filter(ok) : [] };
         } else if (m.ev === 'qualities') {
             if (typeof m.id !== 'string' || !Array.isArray(m.list)) return;
             this.qualities = { id: m.id, list: m.list.filter((q) => /^\d{3,4}$/.test(q)), cur: typeof m.cur === 'string' ? m.cur : null };
@@ -389,6 +395,10 @@ class Model {
         this.pending.add('p:' + id);
         return true;
     }
+    /** (Kino) the playing title's language list, or null */
+    langList() { return this.langs && this.langs.id === this.id ? this.langs : null; }
+    /** (Kino) the Sound language setting; now: the playing title again in it */
+    setAudioLang(lang, now) { this.audioLang = lang; return this.connected ? this.send({ cmd: 'audio_lang', lang, now: !!now }) : false; }
     /** (Kino) the playing title's quality list, or null when the service has not said it */
     qualityList() { return this.qualities && this.qualities.id === this.id ? this.qualities : null; }
     /** a search with no answer after ms: an error, never a screen waiting for ever */

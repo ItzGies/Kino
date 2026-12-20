@@ -83,3 +83,13 @@ First version, forked from RideTube (app 0.7.4, jap-ridetube-d 0.5.15; its histo
   nod to Stremio's diamond). Coral in the app's top bar and messages; white line art for the car's app tile icon
   (apps/kn_kino/icon.svg, icon.png).
 - README: why Kino is now its own app rather than a RideTube variant.
+
+## Kino app 0.4.0, kn-kino-d 0.1.6: sound language
+
+- Streams' labels are read for their language (flags, names such as FRENCH or DUTCH, release tags such as VFF, ENG,
+  MULTi). A new **Sound language** setting (Original, or a language) ranks them: the language asked first, multi-
+  language files next, other dubs last; Original prefers untagged and multi-language streams.
+- The player has an **Audio** button: it shows the language heard and lists the ones this title's streams and file
+  offer; a pick plays the title again from the same second, on the same file when it has that track.
+- kinofetch.py: a file's sound tracks are matched by language properly (dut/nld, ger/deu, spa, por and other
+  three-letter tags never matched before), Original plays the file's default track, and the tracks are reported.

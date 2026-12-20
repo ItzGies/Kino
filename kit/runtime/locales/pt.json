@@ -234,5 +234,9 @@
   "480p (less data)": "480p (menos dados)",
   "Auto (720p on Wi-Fi, 480p on phone data)": "Auto (720p em Wi-Fi, 480p em dados móveis)",
   "1080p (most data)": "1080p (mais dados)",
-  "Last: ": "Último: "
+  "Last: ": "Último: ",
+  "Audio": "Áudio",
+  "Original": "Original",
+  "Orig.": "Orig.",
+  "Sound language": "Idioma do áudio"
 }

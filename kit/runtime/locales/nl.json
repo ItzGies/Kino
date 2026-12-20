@@ -234,5 +234,9 @@
   "480p (less data)": "480p (minder data)",
   "Auto (720p on Wi-Fi, 480p on phone data)": "Auto (720p op Wi-Fi, 480p op mobiele data)",
   "1080p (most data)": "1080p (meeste data)",
-  "Last: ": "Laatst: "
+  "Last: ": "Laatst: ",
+  "Audio": "Audio",
+  "Original": "Origineel",
+  "Orig.": "Orig.",
+  "Sound language": "Audiotaal"
 }

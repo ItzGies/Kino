@@ -235,5 +235,9 @@
   "480p (less data)": "480p (데이터 적게)",
   "Auto (720p on Wi-Fi, 480p on phone data)": "자동 (Wi-Fi에서 720p, 휴대폰 데이터에서 480p)",
   "1080p (most data)": "1080p (데이터 최대)",
-  "Last: ": "최근: "
+  "Last: ": "최근: ",
+  "Audio": "오디오",
+  "Original": "원어",
+  "Orig.": "원어",
+  "Sound language": "오디오 언어"
 }

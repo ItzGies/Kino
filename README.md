@@ -64,6 +64,13 @@ force 1080p, 720p, 480p or 360p. While a title plays, the player's **Quality** b
 streams offer and shows the one playing; a pick restarts at the same second. Among the streams that fit, the one nearest to (and not above) that height wins,
 with H.264 and WEB-DL/BluRay sources first. A 1080p episode needs a steady connection of roughly 5-10 Mbit/s.
 
+**Sound language.** Many stream addons say a stream's language in its label (flags such as 🇬🇧 🇫🇷, words such as
+FRENCH, GERMAN, DUTCH, VFF, MULTi). Kino reads these. The **Sound language** setting (Original by default, or English,
+Nederlands, Français, Deutsch, Español, Italiano, Português, Polski, Русский) puts streams in that language first and,
+in a file with several sound tracks, plays that track; Original prefers untagged and multi-language streams over dubs
+and plays the file's default track. While a title plays, the player's **Audio** button lists the languages its streams
+and its file offer and switches at the same second (on the same file when it already has that track).
+
 In practice, a **1080p or 720p WEB-DL x264** release plays; a **2160p, HDR, x265 or REMUX** release is skipped. Many
 addons label their streams this way, so the unplayable ones are left out before anything is downloaded.
 
@@ -120,6 +127,7 @@ already on it, and installs the two tools from programs committed by the `prebui
 |---|---|
 | Language | Auto (the car's) or one of eleven |
 | Stream quality | Auto (720p on Wi-Fi, 480p on phone data), 1080p, 720p, 480p, 360p: the stream nearest under it wins |
+| Sound language | Original (default) or one of nine languages: streams labelled in it first, its track in the file |
 | Subtitles | On / off (the car's language) |
 | Video while driving | Off by default; only for passengers in a car coded for video in motion, at your own risk |
 | Use the MGU Store's proxy | Off / on (the proxy set in the Store) |
