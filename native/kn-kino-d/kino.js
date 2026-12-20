@@ -145,6 +145,10 @@ function Kino(d) {
     this.keys = this.read(this.keysFile, {});
     if (!this.keys || typeof this.keys !== 'object') this.keys = {};
     this.cache = {};      // url -> {t, j}
+    this.inflight = {};   // url -> the promise of a fetch under way (two asks at once: one request)
+    this.feedsFile = path.join(this.dir, 'kino-feeds.json');
+    this.feedDisk = this.read(this.feedsFile, {});   // which -> {t, items, shelves, addons}: Movies and Series as last seen
+    if (!this.feedDisk || typeof this.feedDisk !== 'object') this.feedDisk = {};
     this.episodes = {};   // series key -> [episode keys], in order (Up next)
     this.saveTimer = null;
 }
@@ -175,9 +179,17 @@ Kino.prototype.put = function (k, v) {
 };
 // GET url as JSON (the fetch uid's helper: the uplink's DNS, the Store's proxy), kept keepMs
 // https redirects are followed (3 at most): Cinemeta's catalogs answer 302 to cinemeta-catalogs.strem.io
-Kino.prototype.get = async function (url, keepMs) {
+Kino.prototype.get = function (url, keepMs) {
     const c = this.cache[url];
-    if (keepMs && c && Date.now() - c.t < keepMs) return c.j;
+    if (keepMs && c && Date.now() - c.t < keepMs) return Promise.resolve(c.j);
+    if (this.inflight[url]) return this.inflight[url];
+    const p = this.fetchJson(url, keepMs);
+    this.inflight[url] = p;
+    const done = () => { if (this.inflight[url] === p) delete this.inflight[url]; };
+    p.then(done, done);
+    return p;
+};
+Kino.prototype.fetchJson = async function (url, keepMs) {
     let r, at = url;
     for (let hop = 0; ; hop++) {
         r = await this.d.opts.ytRequest('GET', at, { Accept: 'application/json' }, null, REQ_MS);
@@ -250,12 +262,44 @@ Kino.prototype.library = function (all) {
         return { id: id, title: e.label || e.name, channel: e.series && this.keys[e.series] ? this.keys[e.series].name : (e.year || ''), duration_s: r.duration_s || null, meta: [], poster: !!e.pimg };
     });
 };
+// Movies / Series: the shelves last seen go out at once (from disk, so also right after a restart); when they are older
+// than CATALOG_MS the addons are asked again and the fresh ones follow. A failed refresh keeps what was shown.
+const addonsSig = (k) => k.addons.map((a) => a.url).join('|');
+Kino.prototype.feedShelves = async function (which) {
+    const old = this.feedDisk[which], sig = addonsSig(this);
+    const usable = old && old.addons === sig && Array.isArray(old.shelves) && old.shelves.length;
+    const fresh = usable && Date.now() - old.t < CATALOG_MS;
+    if (usable) this.d.emit({ ev: 'feed', which: which, items: old.items, shelves: old.shelves, partial: !fresh });
+    if (fresh) return undefined;
+    let shelves;
+    try { shelves = await this.shelves(which === 'home' ? 'movie' : 'series'); } catch (e) {
+        if (!usable) throw e;
+        this.log('kino: feed ' + which + ': ' + e.message + ' (the last one stays)');
+        return this.d.emit({ ev: 'feed', which: which, items: old.items, shelves: old.shelves });
+    }
+    const items = [].concat.apply([], shelves.map((s) => s.items)).slice(0, 100);
+    this.feedDisk[which] = { t: Date.now(), items: items, shelves: shelves, addons: sig };
+    this.write(this.feedsFile, this.feedDisk);
+    this.d.emit({ ev: 'feed', which: which, items: items, shelves: shelves });
+    this.warmPosters(shelves);
+    return undefined;
+};
+// the first posters of the first shelves fetched ahead (one at a time, behind what the screen asks): they show at once
+Kino.prototype.warmPosters = function (shelves) {
+    const ids = [];
+    shelves.slice(0, 3).forEach((sh) => sh.items.slice(0, 8).forEach((it) => { if (it.poster && ids.indexOf(it.id) < 0) ids.push(it.id); }));
+    if (this.warming) return;
+    this.warming = true;
+    const next = () => {
+        const id = ids.shift();
+        if (!id) { this.warming = false; return; }
+        this.d.posterData(id).then(next, next);
+    };
+    next();
+};
 Kino.prototype.feed = async function (which) {
     try {
-        if (which === 'home' || which === 'subs') {
-            const shelves = await this.shelves(which === 'home' ? 'movie' : 'series');
-            return this.d.emit({ ev: 'feed', which: which, items: [].concat.apply([], shelves.map((s) => s.items)).slice(0, 100), shelves: shelves });
-        }
+        if (which === 'home' || which === 'subs') return this.feedShelves(which);
         if (which === 'wl' || which === 'hist') return this.d.emit({ ev: 'feed', which: which, items: this.library(which === 'hist'), shelves: [] });
         return this.d.emit({ ev: 'feed', which: which, error: 'unknown feed' });
     } catch (e) {
@@ -428,6 +472,7 @@ Kino.prototype.removeAddon = function (i) {
     this.addons.splice(i, 1);
     this.write(this.addonsFile, this.addons);
     this.cache = {};
+    this.feedDisk = {};
     return this.sendAddons();
 };
 Kino.prototype.moveAddon = function (i, by) {
@@ -494,7 +539,7 @@ function install(Daemon, Account, h) {
         case 'related': return k.related(id);
         case 'audio_lang': return this.kinoAudioLang(m.lang, m.now === true);
         case 'thumb': return m.kind === 'poster' ? this.posterThumb(id) : this.thumb(id);
-        case 'prefetch': return undefined;
+        case 'prefetch': return this.kinoPrefetch(id);
         case 'addons': return k.sendAddons();
         case 'addon_add': return k.addAddon(m.url);
         case 'addon_remove': return k.removeAddon(m.i);
@@ -518,10 +563,26 @@ function install(Daemon, Account, h) {
         try { h.mkdirp(tdir); fs.chmodSync(tdir, 0o700); fs.writeFileSync(tf, data, { mode: 0o600 }); this.pruneThumbs(tdir); } catch (x) { this.log('thumb cache: ' + x.message); }
         return data;
     };
+    // resting on a tile (the app asks after ~1 s): a film's or an episode's streams looked up, a series' episodes, so a
+    // press starts or opens without that wait (both kept: STREAMS_MS, META_MS). Nothing is resolved or downloaded.
+    P.kinoPrefetch = function (id) {
+        const k = this.kinoInit(), e = k.keys[id];
+        if (!e) return undefined;
+        if (e.t === 'series') return k.episodeItems(id).catch(() => undefined);
+        if (e.t !== 'movie' && e.t !== 'ep') return undefined;
+        const height = h.qualityHeight(this.kinoQuality, h.readJson(this.opts.leaseFile));
+        return k.streams(e, height, this.kinoAudio || 'orig').catch(() => undefined);
+    };
     // a title's poster: 200x300 RGBA (thumb.js --poster), cached beside the 16:9 ones
     P.posterThumb = async function (id) {
+        const data = await this.posterData(id);
+        if (data) this.emit({ ev: 'thumb', id: id, kind: 'poster', w: 200, h: 300, rgba: data.toString('base64') });
+        return undefined;
+    };
+    // its RGBA: from the cache, else fetched and kept (null: none)
+    P.posterData = async function (id) {
         const e = this.kinoInit().keys[id], POSTER = 240000;
-        if (!e || !e.pimg) return undefined;
+        if (!e || !e.pimg) return null;
         const tdir = path.join(this.opts.cacheDir, 'thumbs'), tf = path.join(tdir, id + '.p.rgba');
         let data = null;
         try { const b = fs.readFileSync(tf); if (b.length === POSTER) data = b; } catch (x) { /* not yet */ }
@@ -529,10 +590,10 @@ function install(Daemon, Account, h) {
             const i = this.thumbN++ % this.thumbQ.length;
             const p = this.thumbQ[i].then(() => this.thumbFetch(['--poster', e.pimg], POSTER));
             this.thumbQ[i] = p.catch(() => {});
-            try { data = await p; } catch (x) { this.log('poster ' + id + ': ' + x.message); return undefined; }
+            try { data = await p; } catch (x) { this.log('poster ' + id + ': ' + x.message); return null; }
             try { h.mkdirp(tdir); fs.chmodSync(tdir, 0o700); fs.writeFileSync(tf, data, { mode: 0o600 }); this.pruneThumbs(tdir); } catch (x) { this.log('thumb cache: ' + x.message); }
         }
-        return this.emit({ ev: 'thumb', id: id, kind: 'poster', w: 200, h: 300, rgba: data.toString('base64') });
+        return data;
     };
     // play <key>: its streams first (a quality restart of the same play keeps them, ranked again for the new height)
     const play = P.play;

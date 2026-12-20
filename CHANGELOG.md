@@ -93,3 +93,16 @@ First version, forked from RideTube (app 0.7.4, jap-ridetube-d 0.5.15; its histo
   offer; a pick plays the title again from the same second, on the same file when it has that track.
 - kinofetch.py: a file's sound tracks are matched by language properly (dut/nld, ger/deu, spa, por and other
   three-letter tags never matched before), Original plays the file's default track, and the tracks are reported.
+
+## Kino app 0.5.0, kn-kino-d 0.1.7: faster pages, one Library
+
+- Library and My series are one page: Continue watching, My series (posters that open the episodes) and Watched.
+  The top bar loses its My series entry; Movies loses its Library shelf (Continue watching already shows it).
+- Movies and Series open at once: the service keeps the last shelves on disk and shows them straight away (also after
+  a restart), then refreshes them in the background when they are older than 15 minutes.
+- Series is asked for together with Movies at start, so its page is already filled when you open it.
+- The first posters of the first shelves are fetched ahead, behind what the screen asks for; the picture cache holds
+  320 pictures (was 150, too few once posters came), so posters are not fetched over and over.
+- Resting on a tile for 0.7 s (was 1 s) looks its streams up ahead (this was not done for Kino before: a press now
+  starts without that wait); on a series, its episodes. Nothing is resolved or downloaded ahead.
+- The same addon request asked twice at once is sent once.

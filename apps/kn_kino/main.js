@@ -101,7 +101,7 @@ const OVERLAY_MS = 4000;                                 // the player's control
 const SEARCH_MS = 8000;                                  // a search with no answer by then is an error on screen
 const SUGGEST = ['Star Wars', 'Batman', 'Pixar', 'James Bond', 'Friends', 'Top Gear'];   // Kino: titles (the catalogs search names)
 const SLOTS = ['BTN_S1', 'BTN_S2', 'BTN_S3', 'BTN_S4', 'BTN_S5', 'BTN_S6'];
-const TABS = ['home', 'subs', 'wl', 'pl'];
+const TABS = ['home', 'subs', 'wl'];   // (Kino: My series is part of Library)
 const NAMES = { home: 'Movies', subs: 'Series', wl: 'Library', pl: 'My series', list: 'Episodes', results: 'Results', hist: 'History', health: 'Health check', remote: 'Phone remote', library: 'On this car', addons: 'Addons' };
 const FEED_MS = 15000;                                   // a feed with no answer by then is an error on screen
 const SIGNIN_URL = 'https://www.google.com/device';
@@ -169,9 +169,10 @@ mgu.run({
         const openFeed = () => {
             if (!isFeed(mode) && mode !== 'pl') return;
             if (model.auth.state !== 'signed_in') { model.authStart(); return; }
-            if (mode === 'pl') { model.loadPlaylists(); return; }
+            if (mode === 'pl') mode = 'wl';                               // (Kino: My series is part of Library now)
             model.feed(mode);
-            if (mode === 'home') model.feed('wl');
+            if (mode === 'home') { model.feed('wl'); model.feed('subs'); }   // (Series asked too: its page opens filled)
+            if (mode === 'wl') { model.feed('hist'); model.loadPlaylists(); }   // Library: in progress, your series, watched
             if (mode === 'subs') model.loadChannels();                    // Home's last shelf (one request at a time: idempotent)
         };
         const backKey = {};                              // page -> the tile the controller was on when it was left
@@ -260,7 +261,7 @@ mgu.run({
         SLOTS.forEach((b, i) => ui.onClick(b, () => search(slots()[i])));
         ui.onClick('BTN_NOW', () => { show('player'); ui.open('VIEW'); });
         ui.onClick('BTN_CLOSE', () => { closeVideo(); info(); });
-        [['BTN_HOME', 'home'], ['BTN_SUBS', 'subs'], ['BTN_WL', 'wl'], ['BTN_PL', 'pl']].forEach(([b, m]) => ui.onClick(b, () => { show(m); ui.open('VIEW'); }));
+        [['BTN_HOME', 'home'], ['BTN_SUBS', 'subs'], ['BTN_WL', 'wl']].forEach(([b, m]) => ui.onClick(b, () => { show(m); ui.open('VIEW'); }));
         // 0.4.0 services (caps; labels() hides the entries otherwise): History; the health check, run on each press
         // 0.4.3 (cap remote): the phone remote page; pressed again there where the HMI runs the screen (no button drawn): on / off
         ui.onClick('BTN_REMOTE', () => {
@@ -874,7 +875,7 @@ mgu.run({
         if (ctx.onBack) ctx.onBack((edge) => {
             if (mode === 'player') { goBack(browse); return true; }
             if (mode === 'channel' && edge) { goBack(chanFrom); return true; }
-            if (mode === 'list' && edge) { goBack('pl'); return true; }
+            if (mode === 'list' && edge) { goBack('wl'); return true; }
             // the question pages: as their Cancel (logs, Video while driving: the setting off) or OK (the clock warning)
             if (mode === 'logs') { if (!model.logs || model.logs.state !== 'sending') { model.dropLogs(); goBack(logsFrom); } return true; }   // (sending: stays for the code)
             if (mode === 'risk') { goBack(riskFrom); return true; }
@@ -1051,7 +1052,7 @@ mgu.run({
         const PAGES = {};
         // while something plays: back to the player (the bar's Now playing, where the kit runs the screen)
         const PLAYING = ['player', 'Playing', (cv, x, y, c) => { [10, 20, 14].forEach((h, k) => cv.roundRect(x - 15 + k * 11, y + 8 - h, 8, h + 8, 2, c)); }];
-        const railSel = () => (mode === 'results' ? 'search' : mode === 'channel' ? 'subs' : mode === 'list' ? 'pl' : mode === 'signin' ? 'home' : mode);   // the entry lit
+        const railSel = () => (mode === 'results' ? 'search' : mode === 'channel' ? 'subs' : mode === 'list' || mode === 'pl' ? 'wl' : mode === 'signin' ? 'home' : mode);   // the entry lit
         // Settings: the kit's settings sheet drawn over the page (where the kit runs the screen), else the HMI's own screen
         function openSettings() {
             const { listSheet } = require('./kit/sheet');
@@ -1064,7 +1065,7 @@ mgu.run({
         // there); it is drawn after the page, over the hero's picture
         function topBar(cv, draw) {
             const sel = railSel(), y = TOPB, cy = y + BAR_H / 2 + 2;
-            const pages = [['home', 'Movies'], ['subs', 'Series'], ['wl', 'Library'], ['pl', 'My series']].concat(model.can('kino') ? [['addons', 'Addons']] : []);
+            const pages = [['home', 'Movies'], ['subs', 'Series'], ['wl', 'Library']].concat(model.can('kino') ? [['addons', 'Addons']] : []);
             const go = (m) => () => (m === 'settings' ? openSettings() : show(m === 'search' ? 'results' : m));
             const glyph = (m) => (RAIL.concat(RAIL_MORE).find((e) => e[0] === m) || [])[2];
             if (draw) {
@@ -1446,7 +1447,7 @@ mgu.run({
             clearTimeout(dwell);
             const vid = /^[a-z]+:\d+:([A-Za-z0-9_-]{11})$/.exec(key || '');
             const lw = laid.mode === mode && laid.where[key], lr = lw && laid.rows[lw.ri].items[lw.i];
-            if (vid && !(lr && lr.live)) dwell = setTimeout(() => { if (focusKey === key) model.prefetch(vid[1]); }, 1000);
+            if (vid && !(lr && lr.live)) dwell = setTimeout(() => { if (focusKey === key) model.prefetch(vid[1]); }, 700);   // (Kino: a stream lookup is cheap and kept 10 min)
             if (key && key.indexOf('ov:') === 0) { if (how !== 'pointer' && paneBody) paneReveal(key); wake(); return; }      // the controller in the player: its overlay (and the pane's place it is on, in view)
             if (how === 'pointer') return;                                 // the pointer picks what shows: the page stays put
             const w = key && laid.mode === mode && laid.where[key];
@@ -1510,7 +1511,21 @@ mgu.run({
             const first = jump && focusKey && Object.keys(laid.where).find((k) => /^r:1:/.test(k));
             if (first && ctx.focus) setImmediate(() => ctx.focus(first));
         }
+        // (Kino) Library: what is in progress, the series you watch (to pick the next episode), what you finished
+        function drawLibrary(cv) {
+            const wl = model.feeds.wl, hist = model.feeds.hist, pls = model.pls;
+            const going = (wl && wl.items) || [], ids = new Set(going.map((r) => r.id));
+            const series = (pls && pls.items) || [], done = ((hist && hist.items) || []).filter((r) => !ids.has(r.id));
+            const secs = [];
+            if (going.length) secs.push({ title: translate('Continue watching'), items: going.slice(0, SHELF_MAX) });
+            if (series.length) secs.push({ title: translate('My series'), sub: count(series.length, '{count} series', '{count} series'), items: series, pl: true });
+            if (done.length) secs.push({ title: translate('Watched'), items: done.slice(0, SHELF_MAX) });
+            if (secs.length) return drawPage(cv, secs);
+            const loading = [wl, hist, pls].some((x) => !x || x.loading);
+            return say(cv, loading ? message('Loading {name}...', { name: translate('Library') }) : translate('Nothing played yet'), loading ? null : translate('What you play shows here'));
+        }
         function drawFeed(cv, which) {
+            if (which === 'wl' && model.can('kino') && model.connected) return drawLibrary(cv);
             const f = model.feeds[which], a = model.auth.state;
             if (!model.connected) return say(cv, OFF, OFF2);
             if (a === 'unsupported') return say(cv, translate('Signing in needs a newer kn-kino-d tool on the car'));
@@ -1532,9 +1547,9 @@ mgu.run({
             const hero = first ? [{ hero: true, title: translate(which === 'home' ? 'Featured movie' : 'Featured series'), items: [first.items[0]] }] : [];
             if (which === 'home') {
                 const wl = model.feeds.wl;
+                void wl;   // (Kino: Continue watching shows what is in progress; Library has the rest)
                 secs = hero.concat(offlineSecs())
-                    .concat(f.shelves || [{ title: translate('Recommended'), items: f.items, grid: true }])
-                    .concat(wl && wl.items.length ? [{ title: translate('Library'), items: wl.items.slice(0, SHELF_MAX) }] : []);
+                    .concat(f.shelves || [{ title: translate('Recommended'), items: f.items, grid: true }]);
             } else secs = !f ? [] : f.shelves && which !== 'wl' ? f.shelves : [{ title: translate(NAMES[which]), sub: count(f.items.length, '{count} videos', '{count} videos') + (f.loading ? ' · ' + translate('Loading...') : ''), items: f.items, grid: true }];
             if (which === 'subs') secs = hero.concat(chanSections()).concat(chanQ || !f || !f.items.length ? [] : secs);
             drawPage(cv, secs.map((sc) => (sc.chan ? sc : Object.assign({}, sc, { items: shown(sc.items) }))).filter((sc) => sc.chan || sc.items.length));   // (the hero: a section of one)
@@ -2378,7 +2393,7 @@ mgu.run({
                 else {
                     if (browsing()) topBar(cv, false);   // (its targets first: the knob starts at the top)
                     if (mode === 'player') drawPlayer(cv); else if (mode === 'channel') drawChannel(cv); else if (mode === 'results') drawResults(cv);
-                    else if (mode === 'pl') drawPlaylists(cv); else if (mode === 'list') drawPlaylist(cv); else if (mode === 'logs') drawLogs(cv); else if (mode === 'clock') drawClock(cv); else if (mode === 'risk') drawRisk(cv); else if (mode === 'news') drawNews(cv); else if (PAGES[mode]) PAGES[mode](cv); else drawFeed(cv, isFeed(mode) ? mode : 'home');
+                    else if (mode === 'pl') drawFeed(cv, 'wl'); else if (mode === 'list') drawPlaylist(cv); else if (mode === 'logs') drawLogs(cv); else if (mode === 'clock') drawClock(cv); else if (mode === 'risk') drawRisk(cv); else if (mode === 'news') drawNews(cv); else if (PAGES[mode]) PAGES[mode](cv); else drawFeed(cv, isFeed(mode) ? mode : 'home');
                     if (browsing()) topBar(cv, true);
                     if (browsing() && note && now < note.until) {
                         const nt = note.text, nw = cv.textWidth(nt, 26, LIT) + 60, ny = H + (cv.own ? cv.extra : 0) - 96;

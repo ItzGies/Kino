@@ -35,7 +35,7 @@ goes to them.
 | Movies | The movie catalogs of your addons as shelves (Cinemeta's Popular and Featured built in) |
 | Series | The series catalogs; a series opens on its episodes, in order (specials last) |
 | Search | Every addon catalog that can search, movies and series together |
-| Library / My series | What you played on this car; the series you watch, to pick the next episode |
+| Library | One page: Continue watching, My series (the series you watch, to pick the next episode) and Watched |
 | Next episode | During the credits a Next episode button shows; after the episode, the next one starts after a countdown |
 | Streams | Asked from your stream addon(s), ranked for the car: H.264 up to the quality setting (see [What plays](#what-plays)) |
 | Subtitles | From a subtitles addon (OpenSubtitles v3 built in), in the car's language |

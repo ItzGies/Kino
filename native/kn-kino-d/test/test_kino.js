@@ -36,7 +36,7 @@ cp.execFileSync(FF, ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc2=size=64
 cp.execFileSync(FF, ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc2=size=640x360:rate=24', '-t', '4', '-c:v', 'libx264', '-pix_fmt', 'yuv444p', '-an', path.join(media, 'bad.mkv')]);
 
 // ---- fake addons + media, one local server: /a/... a catalog+meta addon, /s/... a stream addon, /m/<file> with Range
-let port = 0, streamAsks = 0;
+let port = 0, streamAsks = 0, catalogAsks = 0;
 const metas = {
     movie: [{ id: 'tt0000001', type: 'movie', name: 'Test Movie', releaseInfo: '2024', genres: ['Drama'], imdbRating: '7.1', runtime: '100 min', background: 'https://example.invalid/b1.jpg' }],
     series: [{ id: 'tt0000002', type: 'series', name: 'Test Show', releaseInfo: '2020-', poster: 'https://example.invalid/p2.jpg' }]
@@ -48,7 +48,7 @@ const server = http.createServer((req, res) => {
         catalogs: [{ type: 'movie', id: 'top', name: 'Popular', extra: [{ name: 'search' }, { name: 'skip' }] }, { type: 'series', id: 'top', name: 'Popular', extra: [{ name: 'search' }] },
             { type: 'movie', id: 'year', name: 'New', extra: [{ name: 'genre', isRequired: true }] }] });
     if (/^\/a\/catalog\/(movie|series)\/top\.json$/.test(u)) { res.writeHead(302, { Location: '/cdn' + u }); return res.end(); }   // as Cinemeta's
-    if (/^\/cdn\/a\/catalog\/(movie|series)\/top\.json$/.test(u)) return json({ metas: metas[u.split('/')[4]] });
+    if (/^\/cdn\/a\/catalog\/(movie|series)\/top\.json$/.test(u)) { catalogAsks++; return json({ metas: metas[u.split('/')[4]] }); }
     if (/^\/a\/catalog\/(movie|series)\/top\/search=/.test(u)) return json({ metas: metas[u.split('/')[3]] });
     if (u === '/a/meta/series/tt0000002.json') return json({ meta: Object.assign({}, metas.series[0], { videos: [
         { id: 'tt0000002:1:2', season: 1, episode: 2, name: 'Two', released: '2020-01-08T00:00:00.000Z' },
@@ -186,6 +186,15 @@ async function main() {
         c.send({ cmd: 'feed', which: 'subs' });
         show = (await c.waitFor((x) => x.ev === 'feed' && x.which === 'subs')).items[0];
         assert.strictEqual(show.pl, true);
+        // asked again: the saved shelves at once, no second catalog request (fresh for CATALOG_MS)
+        const asks = catalogAsks;
+        c.clear();
+        c.send({ cmd: 'feed', which: 'home' });
+        const again = await c.waitFor((x) => x.ev === 'feed' && x.which === 'home');
+        assert.ok(!again.partial && again.items[0].id === movie.id, 'the same shelves');
+        await sleep(300);
+        assert.strictEqual(catalogAsks, asks, 'no new catalog request');
+        assert.ok(fs.existsSync(path.join(stateDir, 'kino-feeds.json')), 'kept on disk for the next start');
     });
     await t('search: every catalog that searches, interleaved', async () => {
         c.send({ cmd: 'search', q: 'test' });
@@ -203,6 +212,13 @@ async function main() {
         assert.deepStrictEqual(rel.items.map((e) => e.title), ['S1 E2 \u00b7 Two', 'Special 1 \u00b7 Special']);
         assert.strictEqual(d.kino.keys[eps[0].id].img, 'https://example.invalid/e1.jpg');
         assert.strictEqual(d.kino.keys[eps[1].id].img, 'https://images.metahub.space/background/medium/tt0000002/img', 'no still: the series\' picture');
+    });
+    await t('prefetch: resting on a film looks its streams up once; two asks at once share one request', async () => {
+        const before = streamAsks;
+        c.send({ cmd: 'prefetch', id: movie.id });
+        c.send({ cmd: 'prefetch', id: movie.id });
+        await sleep(2500);
+        assert.strictEqual(streamAsks - before, 1, 'one stream request: ' + (streamAsks - before));
     });
     await t('play: 4K/HEVC and torrents left out; the 1080p file the car cannot decode -> the 720p one; rolls of audio; ends', async () => {
         c.clear();

@@ -26,13 +26,15 @@ async function main() {
     await frame(600); await frame(600); shot('3b-series-shelves', null, true);
     tap((disp.pageTargets || []).find((x) => /^s:0:/.test(x.key)).key); await frame(600); await frame(600);
     shot('4-episodes', null, true);
+    tap('rail:wl'); await frame(600); await frame(600); await frame(600);
+    shot('4b-library', null, true);
     tap('rail:addons'); await frame(600); await frame(600);
     shot('5-addons', null, true);
     tap('rail:settings'); await frame(600);
     shot('5b-settings', null, true);
     disp.closeSheet(); await frame(300);
     // the player near an episode's end: the credits, Next episode
-    tap('rail:pl'); await frame(300);
+    tap('rail:wl'); await frame(300);
     const ep = { id: id('e2ep'), title: 'S1 E2 \u00b7 The Bicycle', channel: SHOWS[0][0], duration_s: 1320, meta: [] };
     send({ ev: 'playlist', id: 'x', title: '', items: [] });
     hu.handlers && hu.handlers.BTN_LIST && hu.handlers.BTN_LIST();

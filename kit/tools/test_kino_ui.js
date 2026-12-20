@@ -26,7 +26,7 @@ async function main() {
     });
     await t('the top bar: Movies, Series, Library, My series, Addons, then Settings and Search; first for the knob', async () => {
         const rail = keys().filter((k) => /^rail:/.test(k));
-        assert.deepStrictEqual(rail, ['rail:home', 'rail:subs', 'rail:wl', 'rail:pl', 'rail:addons', 'rail:settings', 'rail:search']);
+        assert.deepStrictEqual(rail, ['rail:home', 'rail:subs', 'rail:wl', 'rail:addons', 'rail:settings', 'rail:search'], 'no My series page: it is part of Library');
         assert.deepStrictEqual(keys().slice(0, rail.length), rail, 'before the page\'s targets');
     });
     await t('Movies: the featured title first (its Play), then the shelves; its press plays it', async () => {
@@ -34,6 +34,7 @@ async function main() {
         const ks = keys().filter((k) => /^h:/.test(k));
         assert.strictEqual(ks[0], 'h:0:' + id('m' + MOVIES[0][0]), 'the hero: the first movie of the first shelf');
         assert.ok(ks.filter((k) => /^h:\d+:/.test(k)).length >= 12, 'the hero and two shelves of six: ' + ks.length);
+        assert.ok(d.got.some((m) => m.cmd === 'feed' && m.which === 'subs'), 'Series asked along with Movies');
         s.disp.focusPage(ks.find((k) => /^h:2:/.test(k))); await frame(400); await frame(400);   // (scrolled to the first poster shelf)
         assert.ok(d.got.some((m) => m.cmd === 'thumb' && m.kind === 'poster'), 'the shelves ask for posters');
         assert.ok(d.got.some((m) => m.cmd === 'thumb' && !m.kind && m.id === id('m' + MOVIES[0][0])), 'the featured title asks for its wide picture (the backdrop)');
@@ -53,6 +54,20 @@ async function main() {
         assert.strictEqual((last('playlist') || {}).id, id('s' + SHOWS[0][0]), 'its episodes asked');
         const eps = keys().filter((k) => /^l:\d+:/.test(k));
         assert.strictEqual(eps.length, 8, 'eight episodes drawn: ' + eps.length);
+    });
+    await t('Library: Continue watching, My series (posters that open the episodes), Watched (not what is in progress)', async () => {
+        await back(); tap('rail:wl'); await frame(600); await frame(600);
+        assert.ok(d.got.some((m) => m.cmd === 'playlists') && d.got.some((m) => m.cmd === 'feed' && m.which === 'hist'), 'its three lists asked');
+        const ks = keys().filter((k) => /^w:\d+:/.test(k));
+        assert.deepStrictEqual(ks.filter((k) => /^w:0:/.test(k)), ['w:0:' + id('m' + MOVIES[2][0])], 'in progress');
+        assert.deepStrictEqual(ks.filter((k) => /^w:1:/.test(k)), SHOWS.slice(0, 2).map((x) => 'w:1:' + id('s' + x[0])), 'my series');
+        assert.deepStrictEqual(ks.filter((k) => /^w:2:/.test(k)), [MOVIES[4], MOVIES[0]].map((x) => 'w:2:' + id('m' + x[0])), 'watched, without the one in progress');
+        d.got.length = 0;
+        tap('w:1:' + id('s' + SHOWS[0][0])); await frame(400);
+        assert.strictEqual((d.got.find((m) => m.cmd === 'playlist') || {}).id, id('s' + SHOWS[0][0]), 'a series opens on its episodes');
+        await back(); tap('rail:home'); await frame(600); await frame(600);
+        const rows = new Set(keys().filter((k) => /^h:\d+:/.test(k)).map((k) => k.split(':')[1]));
+        assert.strictEqual(rows.size, 4, 'Movies: featured, Continue watching, two shelves; no Library shelf: ' + [...rows]);
     });
     await t('Search: Type a search and the recent searches, no Menu tile', async () => {
         tap('rail:search'); await frame(600);
@@ -76,7 +91,7 @@ async function main() {
     // the player near an episode's end
     const ep2 = id('e2ep'), ep3 = id('e3ep');
     await t('the player: no On phone button; Next episode only in the credits', async () => {
-        tap('rail:pl'); await frame(300);
+        tap('rail:wl'); await frame(300);
         send({ ev: 'playlist', id: 'x', title: '', items: [] });
         if (s.hu.handlers && s.hu.handlers.BTN_LIST) s.hu.handlers.BTN_LIST();
         send({ ev: 'state', state: 'playing', pct: null, id: ep2, title: 'Family Matters Again S1 E2', buffering: false });
