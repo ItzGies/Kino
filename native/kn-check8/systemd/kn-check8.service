@@ -1,0 +1,18 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+[Unit]
+Description=kn-check8: a read-only report of what this head unit can run, for Kino's iDrive 8 version
+RequiresMountsFor=/var/opt
+After=local-fs.target
+
+[Service]
+# root: the SOME/IP description and the library folders are root's to read. The script only reads.
+User=root
+Type=oneshot
+# stays active after the report, so the deploy health check sees it active
+RemainAfterExit=yes
+ExecStart=/bin/sh /var/opt/kn-check8/current/report.sh
+TimeoutStartSec=60
+LimitCORE=1
+
+[Install]
+WantedBy=multi-user.target

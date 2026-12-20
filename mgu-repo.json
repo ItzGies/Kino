@@ -35,6 +35,11 @@
       "id": "kn-ffmpeg",
       "kind": "tool",
       "path": "native/kn-ffmpeg"
+    },
+    {
+      "id": "kn-check8",
+      "kind": "tool",
+      "path": "native/kn-check8"
     }
   ]
 }

@@ -1,0 +1,38 @@
+{
+  "id": "kn-check8",
+  "kind": "tool",
+  "version": "0.1.0",
+  "license": "GPL-3.0-or-later",
+  "title": "Kino check (read-only)",
+  "description": "For Kino's iDrive 8 version: once installed, writes a short report of what this head unit can run (processor, C library, Node, Python, the video decoder's libraries, BMW's media players, sound devices) to its log. It changes nothing and sends nothing. To share it: Settings > Save logs, then Logs on the phone page. Uninstall it afterwards.",
+  "requires": {
+    "mgu-deploy": "0.7.0"
+  },
+  "uninstallable": true,
+  "mguHmi": [
+    "ID7",
+    "ID8"
+  ],
+  "files": [
+    {
+      "path": "report.sh",
+      "from": "report.sh",
+      "mode": "0755"
+    }
+  ],
+  "units": [
+    {
+      "name": "kn-check8.service",
+      "from": "systemd/kn-check8.service"
+    }
+  ],
+  "enable": [
+    {
+      "unit": "kn-check8.service",
+      "target": "multi-user.target"
+    }
+  ],
+  "restart": [
+    "kn-check8.service"
+  ]
+}
