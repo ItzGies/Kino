@@ -76,3 +76,10 @@ First version, forked from RideTube (app 0.7.4, jap-ridetube-d 0.5.15; its histo
 - kn-kino-d: posters (200x300, thumb.js --poster) from the addon or Stremio's image service; a `qualities` event with
   the heights the streams offer and the one playing.
 - The software drawing path now honours clips (previews and the fallback without the GPU).
+
+## Kino app 0.3.1: a new mark
+
+- A new, minimal mark: a stem and a rounded diamond outline that read as a K, with a play mark inside the diamond (a
+  nod to Stremio's diamond). Coral in the app's top bar and messages; white line art for the car's app tile icon
+  (apps/kn_kino/icon.svg, icon.png).
+- README: why Kino is now its own app rather than a RideTube variant.

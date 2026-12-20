@@ -14,6 +14,20 @@ An experimental, unofficial fork of [RideTube](https://github.com/JustAnotherPU/
 > Use it safely: by default the picture shows only while the car is parked. While driving, the sound plays on through
 > the car's speakers (a podcast view replaces the picture).
 
+## Kino and RideTube
+
+Kino started as a fork of RideTube, and it still runs on RideTube's foundations: the app kit, the playback engine that
+feeds the car's own media player, the GPU video decoder (ytdec) and the phone page. Everything you see and use has
+since been replaced or rewritten for movies and series: the Stremio addon layer, a new fetcher built on FFmpeg that
+plays MKV and MP4 files with rolling sound, its own screens (top bar, posters, featured titles, a quality list, Next
+episode during the credits), its own look and mark, and none of RideTube's YouTube features (no account, comments,
+SponsorBlock or downloads).
+
+We think it has moved far enough from the original that it deserves to be its own app rather than a RideTube
+variant: it installs side by side with RideTube, under its own name and ids (`kn_kino`, `kn-kino-d`, `kn-ffmpeg`).
+RideTube's code is used under its GPL-3.0 license and its author is credited below; all credit for that foundation
+goes to them.
+
 ## What it does
 
 | | |

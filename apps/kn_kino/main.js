@@ -982,11 +982,15 @@ mgu.run({
         // Try again: a circle arrow (cv.arc's ring, its head at the top)
         const retryGlyph = (cv, cx, cy, r, c) => { cv.arc(cx, cy, r - 5, r, 40, 340, c); cv.quad([[cx - 4, cy - r - 9], [cx + 10, cy - r + 2], [cx - 4, cy - r + 12], [cx - 4, cy - r - 9]], c); };
         // Kino's mark: a cyan screen outline with the pink play mark in it
-        const logo = (cv, cx, cy, w) => {
-            const h = w * 0.72, r = w * 0.18;
-            cv.roundRect(cx - w / 2, cy - h / 2, w, h, r, C.red);
-            [-1, 1].forEach((sd) => { for (let k = 0; k < 3; k++) cv.roundRect(cx - w * 0.34 + k * w * 0.26, cy + sd * h * 0.36 - w * 0.03, w * 0.16, w * 0.06, w * 0.03, '#0b0f17'); });
-            tri(cv, cx + w * 0.04, cy, w * 0.3, '#0b0f17');
+        // Kino's mark, w wide: a stem and a rounded diamond outline that read as a K, a play mark inside the diamond (a nod
+        // to Stremio's diamond, not its logo). apps/kn_kino/icon.svg is the same drawing (256 box: x 44..223, y 52..204)
+        const logo = (cv, cx, cy, w, c) => {
+            c = c || C.red;
+            const k = w / 180, X = (v) => cx + (v - 133.5) * k, Y = (v) => cy + (v - 128) * k, sw = 22 * k;
+            cv.roundRect(X(44), Y(52), 30 * k, 152 * k, 15 * k, c);
+            const d = [[X(92), Y(128)], [X(152), Y(68)], [X(212), Y(128)], [X(152), Y(188)]];
+            d.forEach((p, i) => { const q = d[(i + 1) % 4]; cv.line(p[0], p[1], q[0], q[1], sw, c); cv.circle(p[0], p[1], sw / 2, c); });
+            cv.quad([[X(140), Y(104)], [X(176), Y(128)], [X(140), Y(152)], [X(140), Y(104)]], c);
         };
 
         // a playlist: three lines and a play mark (the rail's icon, a playlist tile's count)
@@ -1055,7 +1059,7 @@ mgu.run({
             const glyph = (m) => (RAIL.concat(RAIL_MORE).find((e) => e[0] === m) || [])[2];
             if (draw) {
                 cv.gradientRect(RAIL_W, y, W - RAIL_W, BAR_H, [[0, '#0b0f17f2'], [1, '#0b0f1700']]);
-                logo(cv, X0 + 24, cy - 2, 44);
+                logo(cv, X0 + 24, cy, 46);
                 cv.text('Kino', X0 + 58, cy + 10, 30, '#ffffff', { literal: true, font: 'bold' });
             }
             let x = X0 + 176;
