@@ -20,19 +20,24 @@ function picture(i) {
     const srcs = ['mandelbrot=size=320x180:start_scale=' + (2 + i * 0.3), 'gradients=size=320x180:seed=' + (i + 3), 'cellauto=size=320x180:rule=' + (18 + i * 7), 'life=size=320x180:seed=' + i + ':mold=10:life_color=#ff8844:death_color=#112244'];
     return raw(['-v', 'error', '-f', 'lavfi', '-i', srcs[i % srcs.length], '-frames:v', '1', '-vf', 'format=rgba', '-f', 'rawvideo', '-'], 320 * 180 * 4).toString('base64');
 }
+// demo posters: 200x300, a colour wash with a pattern, each its own
+function poster(i) {
+    const srcs = ['gradients=size=200x300:seed=' + (i * 5 + 1) + ':c0=0x1d2b53:c1=0xff6a3d', 'mandelbrot=size=200x300:start_scale=' + (1.4 + i * 0.25), 'gradients=size=200x300:seed=' + (i + 9) + ':c0=0x0b3d3a:c1=0x43d3c0', 'cellauto=size=200x300:rule=' + (30 + i * 5)];
+    return raw(['-v', 'error', '-f', 'lavfi', '-i', srcs[i % srcs.length], '-frames:v', '1', '-vf', 'format=rgba', '-f', 'rawvideo', '-'], 200 * 300 * 4).toString('base64');
+}
 const MOVIES = [['The Long Night', '2024', 'Drama, Thriller', '7.8', 7260], ['Harbour Lights', '2023', 'Romance', '6.9', 6420], ['Iron Coast', '2025', 'Action', '7.2', 8100],
     ['Small Hours', '2022', 'Comedy', '6.4', 5580], ['Glass Orchard', '2024', 'Mystery', '7.5', 6900], ['Northbound', '2021', 'Adventure', '7.0', 7800]];
 const SHOWS = [['Family Matters Again', '2009-2020', 'Comedy', '8.5'], ['The Station', '2019-', 'Crime, Drama', '8.1'], ['Orbit', '2022-', 'Sci-Fi', '7.7'], ['Kitchen Wars', '2018-', 'Reality', '6.8']];
 const id = (s) => (s.replace(/[^A-Za-z0-9]/g, '') + 'xxxxxxxxxxx').slice(0, 11);
-const movie = (m) => ({ id: id('m' + m[0]), title: m[0], channel: m[1] + ' \u00b7 ' + m[2], duration_s: m[4], meta: ['\u2605 ' + m[3]] });
-const show = (m) => ({ id: id('s' + m[0]), title: m[0], channel: m[1] + ' \u00b7 ' + m[2], duration_s: null, meta: ['\u2605 ' + m[3], 'Series'], pl: true });
+const movie = (m) => ({ id: id('m' + m[0]), title: m[0], channel: m[1] + ' \u00b7 ' + m[2], duration_s: m[4], meta: ['\u2605 ' + m[3]], poster: true });
+const show = (m) => ({ id: id('s' + m[0]), title: m[0], channel: m[1] + ' \u00b7 ' + m[2], duration_s: null, meta: ['\u2605 ' + m[3], 'Series'], pl: true, poster: true });
 
 async function stage() {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'kino-prev-'));
     const sock = path.join(dir, 'ctl.sock');
     const d = { got: [], conn: null };
-    const pics = {};
-    let n = 0;
+    const pics = {}, posters = {};
+    let n = 0, np = 0;
     await new Promise((r) => net.createServer((c) => {
         d.conn = c;
         let buf = '';
@@ -42,6 +47,7 @@ async function stage() {
             let i;
             while ((i = buf.indexOf('\n')) >= 0) {
                 const m = JSON.parse(buf.slice(0, i)); buf = buf.slice(i + 1); d.got.push(m);
+                if (m.cmd === 'thumb' && m.kind === 'poster') { if (!posters[m.id]) posters[m.id] = poster(np++); send({ ev: 'thumb', id: m.id, kind: 'poster', w: 200, h: 300, rgba: posters[m.id] }); continue; }
                 if (m.cmd === 'thumb') { if (!pics[m.id]) pics[m.id] = picture(n++); send({ ev: 'thumb', id: m.id, w: 320, h: 180, rgba: pics[m.id] }); }
                 if (m.cmd === 'auth_status') send({ ev: 'auth', state: 'signed_in' });
                 if (m.cmd === 'hello') send({ ev: 'hello', service: '0.1.4', caps: ['kino', 'related', 'remote', 'subs', 'subs_toggle', 'loop'] });

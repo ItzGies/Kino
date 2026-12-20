@@ -63,6 +63,7 @@ const server = http.createServer((req, res) => {
             { name: 'Test 4K', title: 'Test.Movie.2160p.HDR.HEVC.mkv', url: m + 'movie.mkv' },
             { name: 'Test 1080p', title: 'Test.Movie.1080p.BluRay.x264.mkv', url: m + 'bad.mkv' },
             { name: 'Test 1080p', title: 'Test.Movie.1080p.x264.mkv 💾 0.1 GB', url: m + 'movie.mkv' },
+            { name: 'Test 720p', title: 'Test.Movie.720p.WEB-DL.x264.mkv', url: m + 'movie.mkv' },
             { name: 'Torrent', title: 'Test.Movie.720p.x264', infoHash: 'abcd' }] });
     }
     const mm = /^\/m\/([\w.]+)$/.exec(u);
@@ -180,6 +181,7 @@ async function main() {
         assert.strictEqual(movie.duration_s, 6000);
         assert.deepStrictEqual(movie.meta, ['\u2605 7.1']);
         assert.strictEqual(movie.channel, '2024 \u00b7 Drama');
+        assert.strictEqual(movie.poster, true, 'drawn as a poster');
         c.send({ cmd: 'feed', which: 'subs' });
         show = (await c.waitFor((x) => x.ev === 'feed' && x.which === 'subs')).items[0];
         assert.strictEqual(show.pl, true);
@@ -206,7 +208,11 @@ async function main() {
         P.files.length = 0;
         c.send({ cmd: 'play', id: movie.id, rect: '1280x720', quality: '1080' });
         await c.waitFor((x) => x.ev === 'state' && x.state === 'playing', 30000);
-        assert.ok(logs.some((l) => /kino: stream 1 of 2 unsupported: video format yuv444p/.test(l)), 'the 1080p one was refused');
+        assert.ok(logs.some((l) => /kino: stream 1 of 3 unsupported: video format yuv444p/.test(l)), 'the 1080p one was refused');
+        const qs = c.evs.filter((x) => x.ev === 'qualities');
+        assert.ok(qs.length >= 2, 'the quality list, again after the refused stream');
+        assert.deepStrictEqual(qs[0].list, ['1080', '720'], 'what the streams offer (not the 4K one)');
+        assert.strictEqual(qs[qs.length - 1].cur, '1080', 'the playing stream\'s height');
         const st = await c.waitFor((x) => x.ev === 'state' && (x.state === 'idle' || x.state === 'ended' || x.state === 'error'), 60000);
         assert.notStrictEqual(st.state, 'error', JSON.stringify(st));
         const names = P.files.map((f) => f.name + ':' + f.dur);
@@ -269,6 +275,9 @@ async function main() {
         assert.ok(tall[(90 * 320 + 160) * 4] > 200, 'red in the middle');
         const wide = thumbRgba(enc(640, 360), 320, 180, true);
         assert.ok(wide[0] > 200, 'filled');
+        const poster = thumbRgba(enc(640, 360), 200, 300, 'cover');
+        assert.strictEqual(poster.length, 240000, '--poster: 200x300');
+        assert.ok(poster[0] > 200 && poster[(150 * 200 + 100) * 4] > 200, 'a wide picture cropped to fill the poster');
     });
 
     console.log(results.join('\n'));

@@ -8,6 +8,7 @@ const https = require('https');
 const proxy = require('./proxy.js');
 const decode = require('./vendor/jpeg-js/decoder.js');
 
+const PW = 200, PH = 300;   // --poster: a 2:3 poster, cropped to fill
 const W = 320, H = 180, MAX = 2 * 1024 * 1024, TIMEOUT_MS = 8000, AV = 64;
 // as ytd.js's AVATAR_RE: https, yt3/yt4.ggpht.com or .googleusercontent.com, a plain path
 const AVATAR_RE = /^https:\/\/(yt[34]\.(?:ggpht|googleusercontent)\.com)(\/[\w\-/.=~]{1,300})$/;
@@ -61,7 +62,7 @@ function thumbRgba(jpeg, w, h, fit) {
     const img = decode(jpeg, { useTArray: true, formatAsRGBA: true, maxResolutionInMP: 12, maxMemoryUsageInMB: 128 });
     const out = Buffer.alloc(w * h * 4);
     // fit: a picture much taller than the tile is drawn whole, centred, on #141414; else it is cropped to fill
-    const tall = fit && img.width / img.height < (w / h) * 0.75;
+    const tall = fit && fit !== 'cover' && img.width / img.height < (w / h) * 0.75;
     let dx = 0, dw = w, sx0 = 0, sw = img.width, sy0 = 0, sh = img.height;
     if (tall) { dw = Math.round(h * img.width / img.height); dx = Math.floor((w - dw) / 2); }
     else if (fit) {
@@ -90,13 +91,13 @@ module.exports = { thumbRgba, uplinkLookup, avatarWhere };
 if (require.main === module) {
     const fail = (m) => { process.stderr.write('thumb: ' + m + '\n'); process.exit(1); };
     const a = process.argv.slice(2);
-    const av = a[0] === '--avatar', url = a[0] === '--url', id = av || url ? null : a[0];
+    const av = a[0] === '--avatar', poster = a[0] === '--poster', url = a[0] === '--url' || poster, id = av || url ? null : a[0];
     const um = url ? /^https:\/\/([a-z0-9.-]{1,253})(:\d{1,5})?(\/[^\s]{0,1500})$/i.exec(a[1] || '') : null;
     const where = av ? avatarWhere(a[1]) : url ? (um ? [um[1], um[3]] : null) : ['i.ytimg.com', '/vi/' + id + '/mqdefault.jpg'];
     const li = a.indexOf('--lease');
     if (av || url ? !where : !/^[A-Za-z0-9_-]{11}$/.test(id || '')) fail(av ? 'bad avatar' : url ? 'bad url' : 'bad id');
     if (li > 0 && !a[li + 1]) fail('--lease needs a path');
     fetchJpeg(where[0], where[1], uplinkLookup(li > 0 ? a[li + 1] : undefined), proxy.fromEnv(), url ? 0 : undefined)
-        .then((jpeg) => { const b = av ? thumbRgba(jpeg, AV, AV) : thumbRgba(jpeg, W, H, url); process.stdout.write(b, () => process.exit(0)); })
+        .then((jpeg) => { const b = av ? thumbRgba(jpeg, AV, AV) : poster ? thumbRgba(jpeg, PW, PH, 'cover') : thumbRgba(jpeg, W, H, url); process.stdout.write(b, () => process.exit(0)); })
         .catch((e) => fail(e.message));
 }

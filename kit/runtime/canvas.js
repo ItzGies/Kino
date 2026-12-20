@@ -63,9 +63,10 @@ class Canvas {
     }
 
     /** Draw an opaque RGBA image (sw x sh bytes) scaled into x, y, w, h, nearest pixel. */
-    drawImage(src, sw, sh, x, y, w, h) {
-        const x0 = Math.max(0, Math.round(x)), y0 = Math.max(0, Math.round(y));
-        const x1 = Math.min(this.w, Math.round(x + w)), y1 = Math.min(this.h, Math.round(y + h));
+    drawImage(src, sw, sh, x, y, w, h, clip) {   // clip: [x, y, w, h] the picture stays inside (a recording's clip)
+        const cx0 = clip ? clip[0] : 0, cy0 = clip ? clip[1] : 0, cx1 = clip ? clip[0] + clip[2] : this.w, cy1 = clip ? clip[1] + clip[3] : this.h;
+        const x0 = Math.max(0, cx0, Math.round(x)), y0 = Math.max(0, cy0, Math.round(y));
+        const x1 = Math.min(this.w, cx1, Math.round(x + w)), y1 = Math.min(this.h, cy1, Math.round(y + h));
         if (x1 <= x0 || y1 <= y0) return this;
         const d = this.d, fx = sw / w, fy = sh / h;
         for (let py = y0; py < y1; py++) {

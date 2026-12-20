@@ -256,5 +256,6 @@
   "360p (least data)": "360p（最省流量）",
   "480p (less data)": "480p（较省流量）",
   "Auto (720p on Wi-Fi, 480p on phone data)": "自动（Wi-Fi 720p，移动网络 480p）",
-  "1080p (most data)": "1080p（流量最多）"
+  "1080p (most data)": "1080p（流量最多）",
+  "Last: ": "上次："
 }

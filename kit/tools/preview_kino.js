@@ -18,14 +18,16 @@ async function main() {
     await frame(800); await frame(800);
     tap('rail:home'); await frame(600); await frame(600);
     shot('1-movies', null, true);
-    disp.focusPage((disp.pageTargets || []).find((x) => /^h:\d+:/.test(x.key) && x.key !== (disp.pageTargets.find((y) => /^h:0:/.test(y.key)) || {}).key).key);
-    await frame(600); shot('2-movies-focus');
+    disp.focusPage((disp.pageTargets || []).filter((x) => /^h:2:/.test(x.key))[1].key);   // a poster in Popular movies
+    await frame(600); await frame(600); shot('2-movies-focus', null, true);
     tap('rail:subs'); await frame(600); await frame(600);
-    shot('3-series');
+    shot('3-series', null, true);
+    disp.focusPage((disp.pageTargets || []).filter((x) => /^s:1:/.test(x.key))[0].key);
+    await frame(600); await frame(600); shot('3b-series-shelves', null, true);
     tap((disp.pageTargets || []).find((x) => /^s:0:/.test(x.key)).key); await frame(600); await frame(600);
-    shot('4-episodes');
+    shot('4-episodes', null, true);
     tap('rail:addons'); await frame(600); await frame(600);
-    shot('5-addons');
+    shot('5-addons', null, true);
     tap('rail:settings'); await frame(600);
     shot('5b-settings', null, true);
     disp.closeSheet(); await frame(300);
@@ -40,6 +42,10 @@ async function main() {
     const stillB = raw(['-v', 'error', '-f', 'lavfi', '-i', 'gradients=size=1600x520:seed=9', '-frames:v', '1', '-vf', 'format=rgba', '-f', 'rawvideo', '-'], 1600 * 520 * 4);
     const still = { data: stillB, w: 1600, h: 520 };
     shot('6-player-credits', still, true);
+    send({ ev: 'qualities', id: ep.id, list: ['1080', '720', '480'], cur: '720' });
+    tap('ov:q'); await frame(300); await frame(300);
+    shot('6b-player-quality', still, true);
+    tap('ov:q'); await frame(300);
     tap('ov:close' === 'x' ? 'ov:close' : 'ov:bar'); await frame(100);   // (a press on the bar toggles: once more to play on)
     tap('ov:bar'); await frame(100);
     send({ ev: 'time', elapsed: 1262000, total: 1320000 });

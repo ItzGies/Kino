@@ -327,7 +327,21 @@ function play(words, real) {
     const f = new Float32Array(u.buffer, u.byteOffset, u.length);
     let alpha = 1;
     const col = (v) => { const a = unpack(v); if (alpha < 1) a[3] = Math.round(a[3] * alpha); return a; };
-    let clip = null;
+    let clip = null, saved = null;
+    // a clip: what is drawn outside it is put back as it was when it began (the canvas copied then)
+    const unclip = () => {
+        if (!saved) return;
+        const [b, r] = saved, W = real.w, H = real.h, d = real.d;
+        const x0 = Math.max(0, Math.min(W, Math.round(r[0]))), x1 = Math.max(x0, Math.min(W, Math.round(r[0] + r[2])));
+        const y0 = Math.max(0, Math.min(H, Math.round(r[1]))), y1 = Math.max(y0, Math.min(H, Math.round(r[1] + r[3])));
+        for (let y = 0; y < H; y++) {
+            const row = y * W * 4;
+            if (y < y0 || y >= y1) { d.set(b.subarray(row, row + W * 4), row); continue; }
+            if (x0 > 0) d.set(b.subarray(row, row + x0 * 4), row);
+            if (x1 < W) d.set(b.subarray(row + x1 * 4, row + W * 4), row + x1 * 4);
+        }
+        saved = null;
+    };
     let i = 0;
     const n = u.length;
     while (i < n) {
@@ -373,16 +387,16 @@ function play(words, real) {
             i += k * 8; break;
         }
         case OP.LAYER: { const L = layerById.get(u[i]); if (L) cv.blit(softLayer(L), f[i + 1], f[i + 2]); i += 3; break; }
-        case OP.IMAGE: { const im = imageById.get(u[i]); if (im && cv.drawImage) cv.drawImage(im.data, im.w, im.h, f[i + 2], f[i + 3], f[i + 4], f[i + 5]); i += 6; break; }
+        case OP.IMAGE: { const im = imageById.get(u[i]); if (im && cv.drawImage) cv.drawImage(im.data, im.w, im.h, f[i + 2], f[i + 3], f[i + 4], f[i + 5], clip); i += 6; break; }
         case OP.VIDEO: i += 6; break;                       // (software path: no video)
-        case OP.CLIP: clip = [f[i], f[i + 1], f[i + 2], f[i + 3]]; i += 4; break;     // (software path: ignored)
-        case OP.NOCLIP: clip = null; break;
+        case OP.CLIP: unclip(); clip = [f[i], f[i + 1], f[i + 2], f[i + 3]]; if (real.d && real.w) saved = [real.d.slice(), clip]; i += 4; break;
+        case OP.NOCLIP: unclip(); clip = null; break;
         case OP.ALPHA: alpha = f[i]; i += 1; break;
         case OP.XF: cv = f[i] > 0 ? NOP : real; i += 3; break;
-        default: return real;
+        default: unclip(); return real;
         }
     }
-    void clip;
+    unclip();
     return real;
 }
 

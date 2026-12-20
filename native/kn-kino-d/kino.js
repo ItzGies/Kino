@@ -61,6 +61,13 @@ function img(meta) {
     if (/^tt\d+$/.test(meta.id)) return 'https://images.metahub.space/background/medium/' + meta.id + '/img';
     return /^https:\/\//.test(meta.poster || '') ? meta.poster : null;
 }
+// a title's poster (2:3): the addon's, else Stremio's image service for an IMDb id
+function posterOf(meta) {
+    if (/^https:\/\//.test(meta.poster || '')) return meta.poster;
+    return /^tt\d+$/.test(meta.id) ? 'https://images.metahub.space/poster/medium/' + meta.id + '/img' : null;
+}
+// a stream's height from its label (0: not said)
+function resOf(text) { const r = /\b(2160|1440|1080|720|576|480|360)p\b/i.exec(text || ''); return r ? Number(r[1]) : 0; }
 // SRT or WebVTT -> [[start_ms, end_ms, text]]
 function parseSubs(t) {
     const out = [], re = /(\d{1,2}):(\d\d):(\d\d)[,.](\d{3})\s*-->\s*(\d{1,2}):(\d\d):(\d\d)[,.](\d{3})[^\n]*\n([\s\S]*?)(?:\r?\n\r?\n|$)/g;
@@ -93,6 +100,8 @@ function score(s, height, order) {
     if (gb > 6) sc -= (gb - 6) * 6;                 // a smaller file at the same height: less data, less flash
     return sc - order * 2;                          // the addons' order (the user's) breaks ties
 }
+
+const QSTEPS = [1080, 720, 480, 360];
 
 function Kino(d) {
     this.d = d;
@@ -174,11 +183,12 @@ Kino.prototype.manifests = async function () {
 Kino.prototype.item = function (meta, type) {
     if (!meta || typeof meta.id !== 'string' || !meta.id) return null;
     const series = type === 'series';
-    const k = this.put(key(type + ':' + meta.id), { t: series ? 'series' : 'movie', sid: meta.id, type: type, name: str(meta.name, 120) || meta.id, img: img(meta) });
+    const k = this.put(key(type + ':' + meta.id), { t: series ? 'series' : 'movie', sid: meta.id, type: type, name: str(meta.name, 120) || meta.id, img: img(meta), pimg: posterOf(meta) });
     const year = str(meta.releaseInfo, 20), genres = Array.isArray(meta.genres) ? meta.genres.filter((g) => typeof g === 'string').slice(0, 2).join(', ') : '';
     const it = { id: k, title: str(meta.name, 120) || meta.id, channel: [year, genres].filter(Boolean).join(' · '), duration_s: runtimeS(meta.runtime),
         meta: [meta.imdbRating ? '\u2605 ' + str(String(meta.imdbRating), 5) : '', series ? 'Series' : ''].filter(Boolean) };
     if (series) it.pl = true;
+    if (this.keys[k].pimg) it.poster = true;   // the app draws it as a poster (thumb kind poster)
     return it;
 };
 Kino.prototype.catalog = async function (a, c, extra) {
@@ -206,7 +216,7 @@ Kino.prototype.library = function (all) {
     const p = this.d.positions(), ids = Object.keys(p).sort((a, b) => p[b].at - p[a].at);
     return ids.filter((id) => this.keys[id] && (all || !p[id].done)).map((id) => {
         const e = this.keys[id], r = p[id];
-        return { id: id, title: e.label || e.name, channel: e.series && this.keys[e.series] ? this.keys[e.series].name : (e.year || ''), duration_s: r.duration_s || null, meta: [] };
+        return { id: id, title: e.label || e.name, channel: e.series && this.keys[e.series] ? this.keys[e.series].name : (e.year || ''), duration_s: r.duration_s || null, meta: [], poster: !!e.pimg };
     });
 };
 Kino.prototype.feed = async function (which) {
@@ -264,7 +274,7 @@ Kino.prototype.episodeItems = async function (sk) {
         const se = Number(v.season) > 0 ? 'S' + v.season + ' E' + v.episode : 'Special ' + (v.episode || '');
         const name = str(v.name || v.title, 100);
         const k = this.put(key('ep:' + v.id), { t: 'ep', sid: v.id, type: 'series', series: sk, name: s.name, label: s.name + ' ' + se,
-            img: /^https:\/\//.test(v.thumbnail || '') ? v.thumbnail : s.img });
+            img: /^https:\/\//.test(v.thumbnail || '') ? v.thumbnail : s.img, pimg: s.pimg || null });
         return { id: k, title: se + (name ? ' \u00b7 ' + name : ''), channel: s.name, duration_s: null,
             meta: v.released ? [String(v.released).slice(0, 10)] : [] };
     });
@@ -277,7 +287,7 @@ Kino.prototype.playlists = function () {
         const e = this.keys[id], sk = e && e.series;
         if (!sk || seen[sk] || !this.keys[sk]) return;
         seen[sk] = 1;
-        out.push({ id: sk, title: this.keys[sk].name, count: null, meta: ['Last: ' + (e.label || '').replace(this.keys[sk].name + ' ', '')], thumb: sk });
+        out.push({ id: sk, title: this.keys[sk].name, count: null, meta: ['Last: ' + (e.label || '').replace(this.keys[sk].name + ' ', '')], thumb: sk, poster: !!this.keys[sk].pimg });
     });
     return this.d.emit({ ev: 'playlists', items: out });
 };
@@ -316,7 +326,9 @@ Kino.prototype.streams = async function (e, height) {
                 const sc = score(s, height || 720, order * 50 + i);
                 if (sc === null) return;
                 const px = s.behaviorHints && s.behaviorHints.proxyHeaders && s.behaviorHints.proxyHeaders.request;
-                all.push({ sc: sc, url: s.url, headers: px && typeof px === 'object' ? px : {}, label: str((s.name || '') + ' ' + (s.title || s.description || ''), 120), addon: str(a.manifest.name, 40) });
+                const bh = s.behaviorHints || {};
+                all.push({ sc: sc, url: s.url, headers: px && typeof px === 'object' ? px : {}, label: str((s.name || '') + ' ' + (s.title || s.description || ''), 120), addon: str(a.manifest.name, 40),
+                    res: resOf([s.name, s.title, s.description, bh.filename].filter((x) => typeof x === 'string').join(' ')) });
             });
             if (all.length) setTimeout(early, STREAMS_GRACE_MS);
         } catch (x) { this.log('kino: streams from ' + str(a.manifest.name, 40) + ': ' + x.message); }
@@ -324,7 +336,10 @@ Kino.prototype.streams = async function (e, height) {
     await Promise.race([asked, grace]);
     const got = all.slice().sort((x, y) => y.sc - x.sc);
     this.log('kino: streams in ' + (Date.now() - t0) + ' ms');
-    return got.slice(0, CANDS);
+    const out = got.slice(0, CANDS);
+    // the heights the streams offer (576p counts as 480p: the setting's steps), for the player's quality list
+    out.avail = QSTEPS.filter((q) => all.some((c) => (c.res === 576 ? 480 : c.res) === q)).map(String);
+    return out;
 };
 // Up next: the next episode's streams asked while this one plays (kept STREAMS_MS), so it starts without that wait
 Kino.prototype.prefetchNext = function (id, height) {
@@ -441,7 +456,7 @@ function install(Daemon, Account, h) {
         case 'playlists': return k.playlists();
         case 'playlist': return k.playlist(id);
         case 'related': return k.related(id);
-        case 'thumb': return this.thumb(id);
+        case 'thumb': return m.kind === 'poster' ? this.posterThumb(id) : this.thumb(id);
         case 'prefetch': return undefined;
         case 'addons': return k.sendAddons();
         case 'addon_add': return k.addAddon(m.url);
@@ -466,6 +481,22 @@ function install(Daemon, Account, h) {
         try { h.mkdirp(tdir); fs.chmodSync(tdir, 0o700); fs.writeFileSync(tf, data, { mode: 0o600 }); this.pruneThumbs(tdir); } catch (x) { this.log('thumb cache: ' + x.message); }
         return data;
     };
+    // a title's poster: 200x300 RGBA (thumb.js --poster), cached beside the 16:9 ones
+    P.posterThumb = async function (id) {
+        const e = this.kinoInit().keys[id], POSTER = 240000;
+        if (!e || !e.pimg) return undefined;
+        const tdir = path.join(this.opts.cacheDir, 'thumbs'), tf = path.join(tdir, id + '.p.rgba');
+        let data = null;
+        try { const b = fs.readFileSync(tf); if (b.length === POSTER) data = b; } catch (x) { /* not yet */ }
+        if (!data) {
+            const i = this.thumbN++ % this.thumbQ.length;
+            const p = this.thumbQ[i].then(() => this.thumbFetch(['--poster', e.pimg], POSTER));
+            this.thumbQ[i] = p.catch(() => {});
+            try { data = await p; } catch (x) { this.log('poster ' + id + ': ' + x.message); return undefined; }
+            try { h.mkdirp(tdir); fs.chmodSync(tdir, 0o700); fs.writeFileSync(tf, data, { mode: 0o600 }); this.pruneThumbs(tdir); } catch (x) { this.log('thumb cache: ' + x.message); }
+        }
+        return this.emit({ ev: 'thumb', id: id, kind: 'poster', w: 200, h: 300, rgba: data.toString('base64') });
+    };
     // play <key>: its streams first (a quality restart of the same play keeps them, ranked again for the new height)
     const play = P.play;
     P.play = async function (id, rect, fill, at, quality, skip, restore, noUpscale, next, subs) {
@@ -483,7 +514,8 @@ function install(Daemon, Account, h) {
             return this.emit({ ev: 'error', msg: 'No stream the car can play: add a stream addon with direct (http) links, H.264 up to 1080p' });
         }
         this.log('kino: ' + cands.length + ' streams for ' + id + ' at ' + height + 'p; first from ' + cands[0].addon);
-        this.kinoSrc = { id: id, cands: cands, i: 0, title: e.label || e.name, lang: this.hl };
+        this.kinoSrc = { id: id, cands: cands, i: 0, title: e.label || e.name, lang: this.hl, avail: cands.avail || [] };
+        this.kinoQualities();
         const r = play.call(this, id, rect, fill, at, quality, skip, restore, noUpscale, next, subs);
         if (e.t === 'ep') {   // the episode list too (a play from Library or Continue watching never opened it)
             const go = () => k.prefetchNext(id, height);
@@ -511,10 +543,16 @@ function install(Daemon, Account, h) {
             if (/^unsupported:/.test(e.message) && s && s.id === id && s.i + 1 < s.cands.length) {
                 this.log('kino: stream ' + (s.i + 1) + ' of ' + s.cands.length + ' ' + e.message + ' - the next one');
                 s.i++;
+                this.kinoQualities();
                 return this.fetchVideo(id, dir, how === 'again' ? 'again' : undefined, at);
             }
             throw e;
         });
+    };
+    // the player's quality list: the heights this title's streams offer, and the one playing (0: its label does not say)
+    P.kinoQualities = function () {
+        const s = this.kinoSrc, c = s && s.cands[s.i];
+        if (s) this.emit({ ev: 'qualities', id: s.id, list: s.avail, cur: c && c.res ? String(c.res === 576 ? 480 : c.res) : null });
     };
     // subtitles: the addons' (OpenSubtitles), in the app's language, kept in memory for this play
     P.fetchCaptions = function (id) {
@@ -650,4 +688,4 @@ function install(Daemon, Account, h) {
     };
 }
 
-module.exports = { install: install, Kino: Kino, score: score, parseSubs: parseSubs, offers: offers, key: key, DEFAULT_ADDONS: DEFAULT_ADDONS, BAD_RE: BAD_RE };
+module.exports = { install: install, Kino: Kino, score: score, resOf: resOf, posterOf: posterOf, parseSubs: parseSubs, offers: offers, key: key, DEFAULT_ADDONS: DEFAULT_ADDONS, BAD_RE: BAD_RE };

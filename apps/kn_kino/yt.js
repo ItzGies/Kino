@@ -46,7 +46,7 @@ const FEEDS = ['home', 'subs', 'wl', 'hist'];          // hist: History (cap his
 const FEED_MAX = 100;                // a feed's flat list (its pictures: as many as drawn, main.js's pool)
 const MOMENTS_AFTER_MS = 30000;      // the Ask moments of a video with no chapters: asked once it has played this long
 const SHELVES = 8, SHELF_MAX = 12;   // a feed's shelves, the videos in each
-const SIZES = ['160x90', '320x180']; // the thumb sizes the daemon sends
+const SIZES = ['160x90', '320x180', '200x300']; // the thumb sizes the daemon sends
 const PL_RE = /^[\w-]{2,64}$/, VID_RE = /^[\w-]{11}$/;   // a playlist id (PL..., LL, OLAK5uy_...), a video id
 const isPl = (x) => typeof x === 'string' && PL_RE.test(x), isVid = (x) => typeof x === 'string' && VID_RE.test(x);
 const PL_MAX = 60, PL_ITEMS = 1000;   // the playlists shown, the videos of one (and of Watch later)
@@ -119,6 +119,8 @@ class Model {
         this.q = null; this.searching = false;
         this.results = [];           // [{id,title,channel,duration_s}]
         this.thumbs = {};            // id -> { w, h, buf } (RGBA, 160x90 or 320x180), for ids some list shows
+        this.posters = {};           // (Kino) id -> { w: 200, h: 300, buf }: a title's poster (thumb kind poster)
+        this.qualities = null;       // (Kino) { id, list: ['1080', '720', ...] the playing title's streams offer, cur: the one playing }
         this.pending = new Set();    // ids whose thumb was asked and has not come yet
         this.searchError = null;     // what the last search got instead of results (proxy offline, no answer)
         this.searchT = 0;
@@ -201,8 +203,12 @@ class Model {
             if (typeof m.rgba !== 'string' || !this._known(m.id)) return;
             const w = m.w === undefined ? 160 : m.w, h = m.h === undefined ? 90 : m.h, buf = Buffer.from(m.rgba, 'base64');
             if (SIZES.indexOf(w + 'x' + h) < 0 || buf.length !== w * h * 4) return;     // (stays asked: not asked again)
+            if (m.kind === 'poster') { this.pending.delete('p:' + m.id); this.posters[m.id] = { w, h, buf }; this._changed(); return; }
             this.pending.delete(m.id);
             this.thumbs[m.id] = { w, h, buf };
+        } else if (m.ev === 'qualities') {
+            if (typeof m.id !== 'string' || !Array.isArray(m.list)) return;
+            this.qualities = { id: m.id, list: m.list.filter((q) => /^\d{3,4}$/.test(q)), cur: typeof m.cur === 'string' ? m.cur : null };
         } else if (m.ev === 'state') {
             const was = this.state;
             this.state = String(m.state || 'idle');
@@ -356,7 +362,8 @@ class Model {
     _prune() {
         const ids = new Set(this._items().map((r) => r.id).concat(this._plThumbs()));
         Object.keys(this.thumbs).forEach((id) => { if (!ids.has(id)) delete this.thumbs[id]; });
-        this.pending.forEach((id) => { if (!ids.has(id)) this.pending.delete(id); });
+        Object.keys(this.posters).forEach((id) => { if (!ids.has(id)) delete this.posters[id]; });
+        this.pending.forEach((id) => { if (!ids.has(id.replace(/^p:/, ''))) this.pending.delete(id); });
     }
     /** the chapter playing (its title), or null */
     chapter() {
@@ -375,6 +382,15 @@ class Model {
         this.pending.add(id);
         return true;
     }
+    /** (Kino) the poster of id, asked once like a thumb */
+    wantPoster(id) {
+        if (this.posters[id] || this.pending.has('p:' + id) || !this.connected || !this._known(id)) return false;
+        if (!this.send({ cmd: 'thumb', id, kind: 'poster' })) return false;
+        this.pending.add('p:' + id);
+        return true;
+    }
+    /** (Kino) the playing title's quality list, or null when the service has not said it */
+    qualityList() { return this.qualities && this.qualities.id === this.id ? this.qualities : null; }
     /** a search with no answer after ms: an error, never a screen waiting for ever */
     checkSearch(now, ms) {
         if (!this.searching || now - this.searchT < ms) return false;

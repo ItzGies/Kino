@@ -46,7 +46,8 @@ next stream when one does not fit.
 | Link | `http://` or `https://` to the file itself (redirects followed) | torrents / magnets (`infoHash`), YouTube, "external" links that open a website |
 
 Which resolution Kino picks: the **Stream quality** setting. Auto takes 720p on Wi-Fi and 480p on phone data; you can
-force 1080p, 720p, 480p or 360p. Among the streams that fit, the one nearest to (and not above) that height wins,
+force 1080p, 720p, 480p or 360p. While a title plays, the player's **Quality** button lists only the heights its
+streams offer and shows the one playing; a pick restarts at the same second. Among the streams that fit, the one nearest to (and not above) that height wins,
 with H.264 and WEB-DL/BluRay sources first. A 1080p episode needs a steady connection of roughly 5-10 Mbit/s.
 
 In practice, a **1080p or 720p WEB-DL x264** release plays; a **2160p, HDR, x265 or REMUX** release is skipped. Many

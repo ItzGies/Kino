@@ -23,15 +23,19 @@ async function main() {
         assert.ok(last('hello'), 'hello sent');
         assert.ok(!d.got.some((m) => m.cmd === 'auth'), 'no sign-in started');
     });
-    await t('the rail: Search, Movies, Series, Library, My series, Addons, Settings (no History, Library downloads or Health)', async () => {
+    await t('the top bar: Movies, Series, Library, My series, Addons, then Settings and Search; first for the knob', async () => {
         const rail = keys().filter((k) => /^rail:/.test(k));
-        assert.deepStrictEqual(rail, ['rail:search', 'rail:home', 'rail:subs', 'rail:wl', 'rail:pl', 'rail:addons', 'rail:settings']);
+        assert.deepStrictEqual(rail, ['rail:home', 'rail:subs', 'rail:wl', 'rail:pl', 'rail:addons', 'rail:settings', 'rail:search']);
+        assert.deepStrictEqual(keys().slice(0, rail.length), rail, 'before the page\'s targets');
     });
     await t('Movies: the featured title first (its Play), then the shelves; its press plays it', async () => {
         tap('rail:home'); await frame(600); await frame(600);
         const ks = keys().filter((k) => /^h:/.test(k));
         assert.strictEqual(ks[0], 'h:0:' + id('m' + MOVIES[0][0]), 'the hero: the first movie of the first shelf');
         assert.ok(ks.filter((k) => /^h:\d+:/.test(k)).length >= 12, 'the hero and two shelves of six: ' + ks.length);
+        s.disp.focusPage(ks.find((k) => /^h:2:/.test(k))); await frame(400); await frame(400);   // (scrolled to the first poster shelf)
+        assert.ok(d.got.some((m) => m.cmd === 'thumb' && m.kind === 'poster'), 'the shelves ask for posters');
+        assert.ok(d.got.some((m) => m.cmd === 'thumb' && !m.kind && m.id === id('m' + MOVIES[0][0])), 'the featured title asks for its wide picture (the backdrop)');
         d.got.length = 0;
         tap(ks[0]); await frame(300);
         assert.strictEqual((last('play') || {}).id, id('m' + MOVIES[0][0]), 'played');
@@ -82,6 +86,21 @@ async function main() {
         assert.ok(keys().indexOf('ov:next') < 0, 'no Next episode at 5 min of 22');
         send({ ev: 'time', elapsed: 1250000, total: 1320000 }); await frame(600); await frame(600);
         assert.ok(keys().indexOf('ov:next') >= 0, 'Next episode in the credits: ' + keys().join(' '));
+    });
+    await t('Quality: a list of what the streams offer; a pick asks for it and closes the list', async () => {
+        send({ ev: 'qualities', id: ep2, list: ['1080', '720'], cur: '720' });
+        tap('ov:bar'); await frame(200); tap('ov:bar'); await frame(300);   // (controls shown, playing on)
+        tap('ov:q'); await frame(400);
+        assert.deepStrictEqual(keys().filter((k) => /^ov:qm:/.test(k)), ['ov:qm:auto', 'ov:qm:1080', 'ov:qm:720']);
+        assert.ok(keys().indexOf('ov:ff') < 0, '+10 s not under the list');
+        d.got.length = 0;
+        tap('ov:qm:1080'); await frame(400);
+        assert.deepStrictEqual(d.got.filter((m) => m.cmd === 'quality').map((m) => m.quality), ['1080']);
+        assert.ok(!keys().some((k) => /^ov:qm:/.test(k)), 'closed');
+        send({ ev: 'qualities', id: 'other', list: ['480'], cur: '480' });
+        tap('ov:q'); await frame(400);
+        assert.deepStrictEqual(keys().filter((k) => /^ov:qm:/.test(k)), ['ov:qm:auto', 'ov:qm:1080', 'ov:qm:720', 'ov:qm:480', 'ov:qm:360'], 'another title\'s list is not this one\'s: all of them');
+        tap('ov:q'); await frame(300);
     });
     await t('Next episode: a movie never offers it', async () => {
         send({ ev: 'state', state: 'playing', pct: null, id: id('m' + MOVIES[1][0]), title: MOVIES[1][0], buffering: false });

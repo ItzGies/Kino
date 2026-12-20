@@ -81,10 +81,17 @@ const BOX = { x: 12, y: 38, w: 1576, h: 432 };          // the video, in the pag
 const VID = 1, VPATH = process.env.MGU_YT_VIDEO || '/dev/shm/mgu-video-kino';     // (env: tests)
 const POOL0 = 8, POOL = 56;                               // picture ids POOL0.. for the thumbs drawn (a pool, by video)
 let TOP = 38;                                            // the page shows from here down (the kit: y 38..520 + extra; fill: 12, inset())
-const RAIL0 = 116, TILE_X = 136;                         // the icon rail, x 12..116, and the first tile's left
+const RAIL0 = 0, TILE_X = 40;                            // (Kino) no rail: the pages from x 40, the top bar over them
+const BAR_H = 66;                                        // (Kino) the top bar: the mark, the pages, Search, Settings
 let RX = 0, FILL = false, RAIL_W = RAIL0, X0 = TILE_X;                 // inset() moves both right of the HMI's back arrow column
 let TW = 320, TH = 180, PITCH = 348;                     // tiles: 16:9 thumbs, four a row, the fifth peeking (inset())
-const PER_ROW = 4;
+let PER_ROW = 4;                                         // tiles a shelf turns by (7 for posters: geom)
+let TOPB = 38;                                           // the top bar's top (the page's from TOPB + BAR_H)
+let WIDE = { tw: 344, th: 194, p: 372 };                 // 16:9 tiles (episodes); posters are 184 x 276
+// (Kino) the tile size of a shelf: tall posters (movies, series) or wide pictures (episodes, Search's own tiles)
+function geom(poster) {
+    if (poster) { TW = 184; TH = 276; PITCH = 206; PER_ROW = 7; TILE_H = TH + 78; } else { TW = WIDE.tw; TH = WIDE.th; PITCH = WIDE.p; PER_ROW = 4; TILE_H = TH + 98; }
+}
 let TILE_H = TH + 98;
 const HEAD_H = 50, SHELF_GAP = 30, GRID_GAP = 22;   // a tile with its text; a shelf's title row
 const VOL_MS = 2000;                                     // the volume pill shows this long after a change
@@ -822,6 +829,7 @@ mgu.run({
         const paneShown = () => !!paneMode && mode === 'player' && !!model.id && canPane(paneMode) && !noVideo();
         function togglePane(m) { paneMode = paneMode === m ? null : m; paneTop = 0; }
         let ovUntil = 0;
+        let qMenuUntil = 0, qMenuAt = null;   // (Kino) the quality list over the player: open until then; where Quality is (x, y)
         function wake() { ovUntil = Date.now() + OVERLAY_MS; dirty = true; kick(); }
         // the overlay's -10 s / +10 s (#18): a tap (finger or controller press) seeks 10 s; held SKIP_HOLD_MS the
         // button turns into previous / next video, and letting go takes it. skipHold: {dir, armed, t} while held
@@ -847,7 +855,7 @@ mgu.run({
             wake();
         };
         // it stays while there is no moving picture to look at
-        const pinned = () => model.state !== 'playing' || !videoShown || noVideo() || !!askSeg() || !!scrub || !!model.resumedNow(Date.now()) || !!paneBody;   // (paneBody: the pane drawn in the last frame)
+        const pinned = () => Date.now() < qMenuUntil || model.state !== 'playing' || !videoShown || noVideo() || !!askSeg() || !!scrub || !!model.resumedNow(Date.now()) || !!paneBody;   // (paneBody: the pane drawn in the last frame)
         const overlay = () => pinned() || Date.now() < ovUntil;
         // a tap beside the controls (no target): hides them
         if (ctx.onTap) ctx.onTap(() => { if (mode === 'player' && !pinned() && overlay()) { ovUntil = 0; dirty = true; } });
@@ -1037,22 +1045,45 @@ mgu.run({
             sh.settings = true;
             if (!(ctx.sheet && ctx.sheet(sh))) ui.open('SETTINGS');
         }
-        function drawRail(cv) {
-            const sel = railSel(), bottom = H + (cv.own ? cv.extra : 0);
-            const rail = RAIL.concat(RAIL_MORE.filter((r) => model.can(r[3])));
-            const items = cv.own && model.active() ? rail.concat([PLAYING]) : rail;
-            // where the kit runs the screen the entries share the whole strip, top to bottom (20/11: Badre saw an empty band
-            // above Search); under the HMI's tabs they start below them, as before
-            const n = items.length, pitch = cv.own ? bottom / n : Math.min(100, (bottom - 156) / (n - 1));
-            items.forEach(([m, name, glyph], i) => {
-                const cx = 62 + RX, cy = cv.own ? Math.round(pitch * (i + 0.5)) - 4 : 96 + Math.round(i * pitch), on = m === sel, bg = on ? C.red : C.bg, c = on ? '#ffffff' : C.dim;
-                const ph = Math.min(84, Math.floor(pitch) - 6);
-                if (on) cv.roundRect(20 + RX, cy - 4 - ph / 2, 86, ph, 20, bg);
-                glyph(cv, cx, cy - 8, c, bg);
-                cv.text(fit(cv, translate(name), 18, 90, { literal: true, font: on ? 'bold' : 'label' }), cx, cy + 34, 18, c, { literal: true, align: 'center', font: on ? 'bold' : 'label' });
-                const th = Math.min(84, Math.floor(pitch));     // (more entries: the targets as tall as the pitch, never overlapping)
-                if (cv.own) cv.target(16 + RX, cy + 4 - th / 2, 92, th, () => (m === 'settings' ? openSettings() : show(m === 'search' ? 'results' : m)), 'rail:' + m, 16);
+        // (Kino) the top bar: the mark, the pages as words (the one shown underlined in coral), then Search, Now playing
+        // (while something plays) and Settings at the right. Its targets are recorded before the page's (the knob starts
+        // there); it is drawn after the page, over the hero's picture
+        function topBar(cv, draw) {
+            const sel = railSel(), y = TOPB, cy = y + BAR_H / 2 + 2;
+            const pages = [['home', 'Movies'], ['subs', 'Series'], ['wl', 'Library'], ['pl', 'My series']].concat(model.can('kino') ? [['addons', 'Addons']] : []);
+            const go = (m) => () => (m === 'settings' ? openSettings() : show(m === 'search' ? 'results' : m));
+            const glyph = (m) => (RAIL.concat(RAIL_MORE).find((e) => e[0] === m) || [])[2];
+            if (draw) {
+                cv.gradientRect(RAIL_W, y, W - RAIL_W, BAR_H, [[0, '#0b0f17f2'], [1, '#0b0f1700']]);
+                logo(cv, X0 + 24, cy - 2, 44);
+                cv.text('Kino', X0 + 58, cy + 10, 30, '#ffffff', { literal: true, font: 'bold' });
+            }
+            let x = X0 + 176;
+            pages.forEach(([m, name]) => {
+                const t = translate(name), on = m === sel, f = focusKey === 'rail:' + m, tw = cv.textWidth(t, 24, on ? LITB : LIT);
+                if (draw) {
+                    if (f) cv.roundRect(x - 14, cy - 24, tw + 28, 46, 23, '#ffffff1f');
+                    cv.text(t, x, cy + 8, 24, on || f ? '#ffffff' : C.dim, on ? LITB : LIT);
+                    if (on) cv.roundRect(x, cy + 20, tw, 4, 2, C.red);
+                } else if (cv.own) cv.target(x - 14, y + 6, tw + 28, BAR_H - 12, go(m), 'rail:' + m, 23);
+                x += tw + 44;
             });
+            // the right: Settings (a cog), Search (a pill), Now playing (coral, while something plays)
+            let rx = W - 30;
+            const btn = (m, label, fill) => {
+                const t = label ? translate(label) : '', tw = label ? cv.textWidth(t, 22, LITB) : 0, w = label ? tw + 74 : 54, bx = rx - w, f = focusKey === 'rail:' + m;
+                if (draw) {
+                    cv.roundRect(bx, cy - 25, w, 50, 25, f ? '#ffffff' : fill || '#1b212d');
+                    const c = f ? C.bg : '#ffffff', g = m === 'player' ? null : glyph(m);
+                    if (m === 'player') [10, 18, 13].forEach((hh, k) => cv.roundRect(bx + 18 + k * 8, cy + 8 - hh, 5, hh, 2, c));
+                    else if (g) g(cv, bx + (label ? 26 : w / 2), cy, c, f ? '#ffffff' : fill || '#1b212d');
+                    if (label) cv.text(t, bx + 50, cy + 8, 22, c, LITB);
+                } else if (cv.own) cv.target(bx - 4, cy - 27, w + 8, 54, go(m), 'rail:' + m, 27);
+                rx = bx - 14;
+            };
+            btn('settings', null);
+            btn('search', 'Search');
+            if (model.active() && mode !== 'player') btn('player', 'Now playing', C.red);
         }
 
         // the tile the controller or the touchpad's pointer is on: a lighter card in a white frame, seen at a glance
@@ -1119,22 +1150,66 @@ mgu.run({
         // the hero: the first title of a page, big: its picture on the right, the title, the rating, Play or Episodes
         const HERO_H = 300;
         function drawHero(cv, r, y, key, label) {
-            const x = X0, w = W - X0 - 20, iw = Math.round((HERO_H - 24) * 16 / 9), ih = HERO_H - 24, ix = x + w - iw - 12, iy = y + 12;
-            cv.roundRect(x, y, w, HERO_H, 26, C.card);
-            const th = model.thumbs[r.id];
-            if (!th) model.wantThumb(r.id);
-            const pid = th && cv.place ? slot(r.id, th) : null;
-            if (pid) cv.picture(pid, ix, iy, iw, ih, 20); else placeholder(cv, ix, iy, iw, ih, 20);
-            const tx = x + 40, tw = ix - tx - 40;
-            if (label) cv.text(fit(cv, String(label).toUpperCase(), 18, tw, LITB), tx, y + 58, 18, C.red, { literal: true, font: 'bold', spacing: 2 });
-            const lines = wrap(cv, String(r.title || r.id), tw, 44, LITB);
-            lines.forEach((l, k) => cv.text(l, tx, y + 116 + k * 52, 44, '#ffffff', LITB));
-            metaLine(cv, r, tx, y + 124 + lines.length * 52 - 16, tw);
-            const f = key === focusKey, bt = r.pl ? translate('Episodes') : translate('Play'), bw = cv.textWidth(bt, 26, LITB) + 104, by = y + HERO_H - 96;
+            const tx = X0 + 6, tw = 820;
+            if (label) cv.text(fit(cv, String(label).toUpperCase(), 18, tw, LITB), tx, y + 50, 18, C.red, { literal: true, font: 'bold', spacing: 3 });
+            const lines = wrap(cv, String(r.title || r.id), tw, 54, LITB);
+            lines.forEach((l, k) => cv.text(l, tx, y + 114 + k * 60, 54, '#ffffff', LITB));
+            metaLine(cv, r, tx, y + 120 + lines.length * 60 - 16, tw);
+            const f = key === focusKey, bt = r.pl ? translate('Episodes') : translate('Play'), bw = cv.textWidth(bt, 26, LITB) + 104, by = y + HERO_H - 92;
             cv.roundRect(tx, by, bw, 64, 32, f ? '#ffffff' : C.red);
             if (r.pl) listGlyph(cv, tx + 40, by + 32, 26, f ? C.bg : '#ffffff'); else tri(cv, tx + 42, by + 32, 26, f ? C.bg : '#ffffff');
             cv.text(bt, tx + 70, by + 42, 26, f ? C.bg : '#ffffff', LITB);
             return { x: tx, y: by, w: bw, h: 64 };
+        }
+        // behind the hero: its wide picture across the page (and under the top bar), darkened towards the left and the
+        // bottom so the text reads, scrolling away with it
+        function drawBackdrop(cv, r, heroY, bottom) {
+            const th = model.thumbs[r.id];
+            if (!th) model.wantThumb(r.id);
+            const pid = th && cv.place ? slot(r.id, th) : null;
+            const x0 = RAIL_W, w = W - x0, end = heroY + HERO_H + 40;
+            if (end <= TOPB) return;
+            const ph = Math.round(w * 9 / 16), py = end - ph + 60;          // (the picture's lower part: faces, not sky)
+            cv.clip(x0, TOPB, w, Math.min(bottom, end) - TOPB);
+            if (pid) cv.picture(pid, x0, py, w, ph, 0);
+            else cv.gradientRect(x0, TOPB, w, end - TOPB, [[0, '#1b2333'], [1, C.bg]]);
+            cv.fillRect(x0, TOPB, w, end - TOPB, '#0b0f1760');
+            for (let k = 0; k < 24; k++) {                                  // towards the left: the page's colour
+                const a = Math.round(250 * Math.pow(Math.max(0, 1 - k / 22), 1.5));
+                if (a > 0) cv.fillRect(x0 + k * 44, TOPB, 44, end - TOPB, [11, 15, 23, a]);
+            }
+            cv.gradientRect(x0, end - 190, w, 190, [[0, '#0b0f1700'], [1, C.bg]]);
+            cv.noclip();
+        }
+        // (Kino) a title as a poster: the picture 2:3, the name on one line, the rating and year under it
+        function drawPoster(cv, r, x, y, key) {
+            const f = key === focusKey, cur = (r.id === model.id) && model.active(), pk = r.thumb || r.id;
+            const p = model.posters[pk];
+            if (!p) model.wantPoster(pk);
+            const pid = p && cv.place ? slot('p:' + pk, p) : null;
+            if (f) cv.roundRect(x - 8, y - 8, TW + 16, TILE_H + 4, 20, C.card);
+            if (pid) cv.picture(pid, x, y, TW, TH, 14);
+            else {
+                placeholder(cv, x, y, TW, TH, 14);
+                wrap(cv, String(r.title || r.id), TW - 28, 22, LITB).forEach((l, k) => cv.text(l, x + TW / 2, y + TH - 70 + k * 28, 22, C.dim, Object.assign({}, LITB, { align: 'center' })));
+            }
+            const ps = model.pos[r.id];
+            const frac = ps ? (ps.done ? 1 : Math.min(1, ps.ms / ps.total)) : 0;
+            if (frac > 0) {
+                cv.roundRect(x + 10, y + TH - 14, TW - 20, 6, 3, '#00000099');
+                cv.roundRect(x + 10, y + TH - 14, Math.max(8, Math.round((TW - 20) * frac)), 6, 3, ps.done ? C.cyan : C.red);
+            }
+            if (cur) {
+                const t = translate('NOW PLAYING'), pw = cv.textWidth(t, 14, { literal: true, font: 'bold', spacing: 1 }) + 20;
+                cv.roundRect(x + 8, y + 8, pw, 24, 12, C.red);
+                cv.text(t, x + 18, y + 26, 14, '#ffffff', { literal: true, font: 'bold', spacing: 1 });
+            }
+            if (f) cv.strokeRoundRect(x - 5, y - 5, TW + 10, TH + 10, 17, 4, C.focus);
+            else if (cur) cv.strokeRoundRect(x - 3, y - 3, TW + 6, TH + 6, 16, 3, C.red);
+            cv.text(fit(cv, String(r.title || r.id), 21, TW, LITB), x + 2, y + TH + 32, 21, f ? '#ffffff' : C.text, LITB);
+            const sub = Array.isArray(r.meta) && r.meta.some((m) => /^Last: /.test(m)) ? null : r;
+            if (sub) metaLine(cv, r, x + 2, y + TH + 60, TW - 4);
+            else cv.text(fit(cv, String(r.meta[0]).replace(/^Last: /, translate('Last: ')), 18, TW, LIT), x + 2, y + TH + 60, 18, C.dim, LIT);
         }
         // a download's state, as its tile and the player's button say it
         const dlText = (r) => (r.error === 'not enough space' ? translate('Not enough space') : r.error ? translate('Download failed')
@@ -1275,6 +1350,8 @@ mgu.run({
         const view = {};                                  // mode -> { sy, off: { row: first tile shown } }
         const vs = (m) => view[m] || (view[m] = { sy: 0, max: 0, off: {} });
         let laid = { mode: null, rows: [], viewH: 0, where: {} }, focusKey = null, dwell = null;
+        // a shelf of titles that all have posters (not Search's own tiles, not episodes)
+        const isPosterSec = (sc) => !sc.chan && !sc.hero && sc.items.length > 0 && sc.items.every((r) => r.poster && !r.act);
         function layout(sections) {
             const rows = [];
             let y = 10;
@@ -1283,15 +1360,18 @@ mgu.run({
                     if (sc.items.length) { rows.push({ hero: true, label: sc.title, items: sc.items.slice(0, 1), all: sc.items, y, h: HERO_H + SHELF_GAP, title: null }); y += HERO_H + SHELF_GAP; }
                     return;
                 }
+                const poster = isPosterSec(sc);
+                geom(poster);
                 const chunks = sc.grid ? [] : [sc.items];
                 if (sc.grid) for (let i = 0; i < sc.items.length; i += PER_ROW) chunks.push(sc.items.slice(i, i + PER_ROW));
                 chunks.forEach((items, k) => {
                     const title = k === 0 ? sc.title : null, h = (title ? HEAD_H : 0) + TILE_H + (sc.grid && k < chunks.length - 1 ? GRID_GAP : SHELF_GAP);
                     // all: what a tile played goes on with (autoplay): a grid's whole list, not its row of four
-                    rows.push({ title, sub: k === 0 ? sc.sub : null, items, all: sc.items, y, h, hs: !sc.grid && items.length > PER_ROW, chan: !!sc.chan, pl: !!sc.pl });
+                    rows.push({ title, sub: k === 0 ? sc.sub : null, items, all: sc.items, y, h, hs: !sc.grid && items.length > PER_ROW, chan: !!sc.chan, pl: !!sc.pl, poster });
                     y += h;
                 });
             });
+            geom(false);
             return { rows, h: y };
         }
         function drawPage(cv, sections) {
@@ -1302,8 +1382,10 @@ mgu.run({
             const ys = L.rows.map((r) => TOP + r.y - st.sy);
             const vis = L.rows.map((r, i) => ys[i] + r.h > TOP && ys[i] < bottom);
             const after = [];
+            if (L.rows[0] && L.rows[0].hero) drawBackdrop(cv, L.rows[0].items[0], ys[0], bottom);
             cv.clip(RAIL_W, TOP, W - RAIL_W, bottom - TOP);
             L.rows.forEach((row, ri) => {
+                geom(row.poster);
                 const y = ys[ri], shown = vis[ri], n = row.items.length, ty = y + (row.title ? HEAD_H : 0);
                 if (row.hero) {   // the hero: one target, its Play / Episodes button (the knob lands on it)
                     const r = row.items[0], key = letter + ':' + ri + ':' + r.id;
@@ -1323,18 +1405,19 @@ mgu.run({
                 if (cv.own && shown && row.hs) {
                     if (off > 0) after.push(chevron(cv, X0 + 4, ty + TH / 2, -1, () => { st.off[ri] = Math.max(0, off - PER_ROW); dirty = true; }, letter + ':' + ri + ':<'));
                     if (off < max) {
-                        if (!FILL) after.push(() => { for (let k = 0; k < 6; k++) cv.fillRect(W - 108 + k * 16, ty - 10, 16, TILE_H + 16, [15, 15, 15, Math.round(255 * (0.3 + k * 0.14))]); });
+                        if (!FILL) after.push(() => { for (let k = 0; k < 6; k++) cv.fillRect(W - 108 + k * 16, ty - 10, 16, TILE_H + 16, [11, 15, 23, Math.round(255 * (0.3 + k * 0.14))]); });
                         after.push(chevron(cv, W - 48, ty + TH / 2, 1, () => { st.off[ri] = Math.min(max, off + PER_ROW); dirty = true; }, letter + ':' + ri + ':>'));
                     }
                 }
                 // every tile a target (the knob enters a row at its first tile, whatever its offset), the ones in view drawn
                 for (let i = 0; i < n; i++) {
                     const r = row.items[i], x = X0 + (i - off) * PITCH, key = letter + ':' + ri + ':' + r.id;
-                    if (shown && i >= off - 1 && i <= off + PER_ROW && x + TW > RAIL_W && x < W) (row.chan || r.act ? drawChan : row.pl ? drawPlTile : drawTile)(cv, r, x, ty, key);
+                    if (shown && i >= off - 1 && i <= off + PER_ROW && x + TW > RAIL_W && x < W) (row.poster ? drawPoster : row.chan || r.act ? drawChan : row.pl ? drawPlTile : drawTile)(cv, r, x, ty, key);
                     const run = r.act ? () => r.act() : row.chan ? () => openChannel(r) : row.pl || r.pl ? () => openPlaylist(r) : () => play(r.id, r, row.all);   // (Kino: r.pl, a series: its episodes)
                     if (cv.own) { cv.target(x - 10, ty - 10, TW + 20, TILE_H + 16, run, key, 18); where[key] = { ri, i }; }
                 }
             });
+            geom(false);
             after.forEach((fn) => fn());
             cv.noclip();
             laid = { mode, rows: L.rows, viewH, where };
@@ -1356,8 +1439,10 @@ mgu.run({
             if (!w) return;
             const st = vs(mode), row = laid.rows[w.ri];
             if (row.hs) {
+                geom(row.poster);
                 const off = st.off[w.ri] || 0;
                 if (w.i < off) st.off[w.ri] = w.i; else if (w.i > off + PER_ROW - 1) st.off[w.ri] = w.i - PER_ROW + 1;
+                geom(false);
             }
             const top = row.y - 8, bot = row.y + row.h;
             if (top < st.sy) st.sy = Math.max(0, top); else if (bot > st.sy + laid.viewH) st.sy = Math.min(st.max, bot - laid.viewH);
@@ -1383,8 +1468,10 @@ mgu.run({
             FILL = fill || RX > 0; RAIL_W = RAIL0 + RX; X0 = TILE_X + RX; MID = (RAIL_W + W) / 2;
             // fill: the whole screen is the app's, so the page starts near the top and four tiles reach the right edge
             // (W - 16; a shelf's next arrow sits over the fourth tile); otherwise four tiles and the fifth peeking
-            if (fill && !RX) { TOP = 12; TW = 342; TH = 192; PITCH = 368; } else if (RX) { TOP = 12; TW = 328; TH = 184; PITCH = 354; } else { TOP = 38; TW = 320; TH = 180; PITCH = 348; }
-            TILE_H = TH + 98;
+            TOPB = (fill && !RX) || RX ? 12 : 38;
+            TOP = TOPB + BAR_H;
+            WIDE = RX ? { tw: 336, th: 189, p: 362 } : { tw: 344, th: 194, p: 372 };
+            geom(false);
         }
         function say(cv, msg, sub) {
             if (browsing()) logo(cv, MID, 200, 76);
@@ -1872,12 +1959,15 @@ mgu.run({
                     if (model.state === 'paused') tri(cv, cx + 5, cy, 46, c);
                     else { cv.roundRect(cx - 17, cy - 22, 12, 44, 3, c); cv.roundRect(cx + 5, cy - 22, 12, 44, 3, c); }
                 });
-                skip('ov:ff', cx + (pane ? 180 : 210), 1);
-                // right: Video quality (a press takes the next one; the video starts again there) and zoom (fill crops)
+                if (!(Date.now() < qMenuUntil)) skip('ov:ff', cx + (pane ? 180 : 210), 1);   // (under the quality list while it is open)
+                // right: Quality (a press opens the list of what this title's streams offer; a pick starts the video again
+                // there, at the same second) and zoom (fill crops)
                 const qv = String(settings.get('quality') || 'auto'), fl = settings.get('fill') !== false, qx = SW - (pane ? 260 : 330), zx = SW - (pane ? 110 : 150);
-                ctl('ov:q', qx, cy, 42, () => { const q = QUALITIES[(QUALITIES.indexOf(qv) + 1) % QUALITIES.length]; settings.set('quality', q); model.quality(q); },
-                    (c) => cv.text(qv === 'auto' ? translate('Auto') : qv + 'p', qx, cy + 8, 22, c, { literal: true, font: 'bold', align: 'center' }));
-                cv.text(translate('Quality'), qx, cy + 76, 22, '#dddddd', { literal: true, align: 'center' });
+                const ql = model.qualityList(), qcur = ql && ql.cur;
+                ctl('ov:q', qx, cy, 42, () => { qMenuUntil = Date.now() < qMenuUntil ? 0 : Date.now() + 10000; wake(); },
+                    (c) => cv.text(qcur ? qcur + 'p' : qv === 'auto' ? translate('Auto') : qv + 'p', qx, cy + 8, 22, c, { literal: true, font: 'bold', align: 'center' }));
+                cv.text(qv === 'auto' && qcur ? translate('Auto') : translate('Quality'), qx, cy + 76, 22, '#dddddd', { literal: true, align: 'center' });
+                qMenuAt = [qx, cy];
                 ctl('ov:zoom', zx, cy, 42, () => { settings.set('fill', !fl); model.fill(!fl); }, (c) => {
                     cv.strokeRoundRect(zx - 22, cy - 15, 44, 30, 4, 3, c);
                     if (fl) cv.fillRect(zx - 22, cy - 15, 44, 30, c); else cv.fillRect(zx - 12, cy - 15, 24, 30, c);
@@ -1932,8 +2022,37 @@ mgu.run({
             }
             if (pane) drawPane(cv, SW, FW - SW, SH, tg, run, s);
             if (live && !ask) nextPill(cv, SW - (pane ? 0 : 0), SH, tg, run, true);
+            if (live && Date.now() < qMenuUntil && qMenuAt) qualityMenu(cv, qMenuAt[0], qMenuAt[1], SH, tg, run);
+            else if (!live) qMenuUntil = 0;
             if (barT) barT();
             hmiIcons(cv);
+        }
+        // (Kino) the quality list beside Quality (x, y its middle), left of it: Auto, then the heights this title's streams
+        // offer (all of them when the service has not said), the setting ticked, the one playing marked
+        function qualityMenu(cv, x, y, SH, tg, run) {
+            const ql = model.qualityList(), qv = String(settings.get('quality') || 'auto');
+            const opts = ['auto'].concat(ql && ql.list.length ? ql.list : QUALITIES.slice(1));
+            const RH = 56, w = 300, h = opts.length * RH + 70, x0 = Math.round(x - 60 - w), y0 = Math.max(16, Math.min(SH - 16 - h, Math.round(y - h / 2)));
+            cv.roundRect(x0, y0, w, h, 22, '#141b29');
+            cv.strokeRoundRect(x0, y0, w, h, 22, 2, '#2c3854');
+            cv.text(translate('Quality'), x0 + 24, y0 + 42, 22, C.dim, LITB);
+            opts.forEach((q, i) => {
+                const ry = y0 + 62 + i * RH, key = 'ov:qm:' + q, f = focusKey === key, on = q === qv;
+                const playing = ql && ql.cur && (q === ql.cur);
+                if (f) cv.roundRect(x0 + 8, ry, w - 16, RH - 6, 14, '#ffffff');
+                const c = f ? C.bg : '#ffffff';
+                cv.text(q === 'auto' ? translate('Auto') : q + 'p', x0 + 60, ry + 38, 26, c, on ? LITB : LIT);
+                if (on) cv.polyline([[x0 + 24, ry + 28], [x0 + 32, ry + 36], [x0 + 46, ry + 20]], 4, f ? C.bg : C.red);
+                if (playing) {
+                    const t = translate('Playing'), tw = cv.textWidth(t, 16, LITB) + 20;
+                    cv.roundRect(x0 + w - 24 - tw, ry + 14, tw, 26, 13, f ? C.bg : '#ffffff1f');
+                    cv.text(t, x0 + w - 24 - tw / 2, ry + 32, 16, f ? '#ffffff' : C.cyan, Object.assign({}, LITB, { align: 'center' }));
+                }
+                tg(x0 + 8, ry, w - 16, RH - 6, run(() => {
+                    qMenuUntil = 0;
+                    if (q !== qv) { settings.set('quality', q); model.quality(q); }
+                }), key, 14);
+            });
         }
         // the side pane at x0, w wide: its title and a close button, then its lines from paneTop (Ask: YouTube's "Ask
         // Gemini" line under them); the knob turned on it or a finger moving it scrolls it, a tap on an error asks again
@@ -2228,9 +2347,10 @@ mgu.run({
                 inset(cv);
                 if (mode === 'player' && cv.own && cv.place && cv.place.full) drawFull(cv);
                 else {
-                    if (browsing()) drawRail(cv);
+                    if (browsing()) topBar(cv, false);   // (its targets first: the knob starts at the top)
                     if (mode === 'player') drawPlayer(cv); else if (mode === 'channel') drawChannel(cv); else if (mode === 'results') drawResults(cv);
                     else if (mode === 'pl') drawPlaylists(cv); else if (mode === 'list') drawPlaylist(cv); else if (mode === 'logs') drawLogs(cv); else if (mode === 'clock') drawClock(cv); else if (mode === 'risk') drawRisk(cv); else if (mode === 'news') drawNews(cv); else if (PAGES[mode]) PAGES[mode](cv); else drawFeed(cv, isFeed(mode) ? mode : 'home');
+                    if (browsing()) topBar(cv, true);
                     if (browsing() && note && now < note.until) {
                         const nt = note.text, nw = cv.textWidth(nt, 26, LIT) + 60, ny = H + (cv.own ? cv.extra : 0) - 96;
                         cv.roundRect(MID - nw / 2, ny, nw, 64, 32, '#4a3a10');

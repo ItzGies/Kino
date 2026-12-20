@@ -62,3 +62,17 @@ First version, forked from RideTube (app 0.7.4, jap-ridetube-d 0.5.15; its histo
 - The player has no On phone button (it made a YouTube link); Subtitles sits at the top right.
 - The car's own menu loses RideTube's Results, History, Library, Sign in, Health check and Send logs entries.
 - RideTube's YouTube app tests are replaced by kit/tools/test_kino_ui.js, which CI now runs.
+
+## Kino app 0.3.0, kn-kino-d 0.1.5: a look of its own, a quality list
+
+- The left icon rail is gone. A top bar holds the Kino mark, the pages as words (the open one underlined in coral),
+  and Search, Now playing and Settings at the right; the pages use the whole width.
+- Movies and series show as tall posters (seven to a shelf); episodes and Continue watching keep wide pictures.
+- Movies and Series open on the featured title over its own picture, spread across the top of the page and darkened
+  so the text reads.
+- The player's Quality opens a list of the heights this title's streams actually offer (Auto, 1080p, 720p...), with
+  the one you set ticked and the one playing marked; a pick starts the video again at the same second. The button
+  shows the height playing.
+- kn-kino-d: posters (200x300, thumb.js --poster) from the addon or Stremio's image service; a `qualities` event with
+  the heights the streams offer and the one playing.
+- The software drawing path now honours clips (previews and the fallback without the GPU).
