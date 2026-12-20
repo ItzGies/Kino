@@ -1,6 +1,6 @@
 # Developer notes (Kino)
 
-Kino is a fork of RideTube: [DESIGN.md](DESIGN.md) says what changed and why. Before a release, set `REPO` in
+Kino is a fork of RideTube: [DESIGN.md](DESIGN.md) says what changed and why. [HANDOFF.md](HANDOFF.md) has what was learned on the car, the decisions behind the app and the plan for iDrive 8. Before a release, set `REPO` in
 `tools/release.py` to your fork, `BUILT` in `native/kn-kino-d/ytd.js` to the release day, and pin `kn-ffmpeg`.
 
 Paths and commands below are from the repository root.

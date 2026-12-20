@@ -1,5 +1,11 @@
 # Changelog
 
+## To port
+
+Changes made for one car that the other car still needs (see docs/HANDOFF.md). Remove a line once it is done.
+
+- iDrive 8: everything up to Kino app 0.5.0 / kn-kino-d 0.1.7 (the iDrive 8 version does not exist yet).
+
 ## 0.1.0 (Kino app 0.1.0, kn-kino-d 0.1.0, kn-ffmpeg 6.0.1)
 
 First version, forked from RideTube (app 0.7.4, jap-ridetube-d 0.5.15; its history: docs/ridetube/CHANGELOG.md).
