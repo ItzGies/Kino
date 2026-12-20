@@ -60,7 +60,10 @@ car for Kino yet.
 
 ## The first check on an iDrive 8 car (read-only)
 
-Root SSH over the ENET cable. Changes nothing; the output has no VIN.
+With no terminal: the Store tool **Kino check** (`native/kn-check8` on the branch `idrive8-check`) prints the same
+report to its log; Settings > Save logs, then the phone page's Logs, gives the file (its README has the steps).
+
+With root SSH over the ENET cable, the same by hand. Changes nothing; the output has no VIN.
 
 ```sh
 {
