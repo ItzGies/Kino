@@ -81,7 +81,8 @@ A G-series iDrive 8 (firmware `22w38`), from the Store's Save logs, before kn-ch
    kit:** bring in BeeMTube2's `kit/id8/` (`sdk.js`, `boot.js`), `kit/runtime/sdk.js`, `keyboard.js`,
    `build.py --hmi ID8` (`ID8_PROXIES`) and its tests (`test_mgu8.js`, `test_node8.js`, `mgu8_harness.js`). Kino's
    `canvas`, `sheet`, `renderd`, `mgu` and `display` differ from BeeMTube2's: a merge, not a copy.
-3. **The app at 2880 x 764:** the rail, poster rows, the featured backdrop, the player, the podcast view, search with
+3. **Done (app 0.5.3, branch `idrive8-layout`): the app at 2880 x 764** (the kit's wider page, 10 posters / 5 pictures a
+   row, the on-screen keyboard, the decoder at 16:9 as tall as the area; previews with `KINO_HMI=ID8`). Was: the rail, poster rows, the featured backdrop, the player, the podcast view, search with
    the keyboard. Previewed with `preview_kino.js` for ID8; `test_kino_ui.js` for both.
 4. **Done (kn-kino-d 0.1.10, branch `idrive8-sound`): the iDrive 8 sound:** `audio8/` (BeeMTube2's `Audio`, `sound.js`,
    `sdkread.js` behind audio7.js's interface), loaded on MainApp-21 only; the known way first, the 150 s wait at

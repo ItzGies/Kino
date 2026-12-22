@@ -70,14 +70,15 @@ function count(n, one, other, tr) {
     return s.replace(/\{count\}/g, String(n));
 }
 const { setImage } = require('./kit/record');
-const { HMI } = require('./kit/display');
+const { HMI, PAGE, ID8 } = require('./kit/display');
 const Parked = require('./kit/parked');
 const { Touchpad, TouchMode, MODE: PAD_MODE } = require('./kit/touchpad');
 const { Ctl, Model, clock, SOCKET, FEEDS, SHELF_MAX, followStoreProxy, driveLock } = require('./yt');
 const { spell } = require('./speller');
+const { keyboardSheet } = require('./kit/keyboard');
 
-const W = 1600, H = 520;
-const BOX = { x: 12, y: 38, w: 1576, h: 432 };          // the video, in the page's visible part (y 38..520)
+const W = PAGE.w, H = PAGE.h;                            // 1600 x 520 (iDrive 8: 2080 x 520, the kit's wider page)
+const BOX = { x: 12, y: 38, w: W - 24, h: 432 };         // the video, in the page's visible part (y 38..520)
 const VID = 1, VPATH = process.env.MGU_YT_VIDEO || '/dev/shm/mgu-video-kino';     // (env: tests)
 const POOL0 = 8, POOL = 56;                               // picture ids POOL0.. for the thumbs drawn (a pool, by video)
 let TOP = 38;                                            // the page shows from here down (the kit: y 38..520 + extra; fill: 12, inset())
@@ -90,7 +91,9 @@ let TOPB = 38;                                           // the top bar's top (t
 let WIDE = { tw: 344, th: 194, p: 372 };                 // 16:9 tiles (episodes); posters are 184 x 276
 // (Kino) the tile size of a shelf: tall posters (movies, series) or wide pictures (episodes, Search's own tiles)
 function geom(poster) {
-    if (poster) { TW = 184; TH = 276; PITCH = 206; PER_ROW = 7; TILE_H = TH + 78; } else { TW = WIDE.tw; TH = WIDE.th; PITCH = WIDE.p; PER_ROW = 4; TILE_H = TH + 98; }
+    if (poster) { TW = 184; TH = 276; PITCH = 206; TILE_H = TH + 78; } else { TW = WIDE.tw; TH = WIDE.th; PITCH = WIDE.p; TILE_H = TH + 98; }
+    // the tiles that fit whole, the next one peeking: 7 posters or 4 pictures on iDrive 7's page, 10 or 5 on iDrive 8's
+    PER_ROW = Math.floor((W - TILE_X - TW) / PITCH) + 1;
 }
 let TILE_H = TH + 98;
 const HEAD_H = 50, SHELF_GAP = 30, GRID_GAP = 22;   // a tile with its text; a shelf's title row
@@ -243,13 +246,24 @@ mgu.run({
         }
         // the HMI's speller, parked or with Video while driving agreed to (the same lock as the picture): from the menu
         // (an error or why not in its info line), or the Search page (left without a search: back on the page)
+        // text from the driver: the HMI's speller (iDrive 7), or on iDrive 8 the kit's on-screen keyboard (the HMI has no
+        // speller for apps there). Resolves with the text, or null when closed without OK.
+        function askText(title, action) {
+            if (!ID8) return spell(ctx.app, title);
+            return new Promise((resolve) => {
+                let done = false;
+                const sh = keyboardSheet({ title: title, hint: title, action: action || translate('Search'), onDone: (q) => { done = true; resolve(q); } });
+                sh.onClose = () => { if (!done) resolve(null); };
+                if (!ctx.sheet(sh)) throw new Error('the keyboard needs the GPU renderer (mgu-render)');
+            });
+        }
         function typeSearch(fromPage) {
             if (noVideo()) {
                 if (fromPage) flash(translate('Typing works only while parked'));
                 else ui.text('MAIN_INFO', translate('Typing works only while parked'), 0, 'Text', { literal: true });
                 return Promise.resolve();
             }
-            return spell(ctx.app, translate('Search videos'))
+            return askText(translate('Search videos'))
                 .then((t) => { if (!search(t) && fromPage) ui.open('VIEW'); })
                 .catch((e) => {
                     const why = translate('The keyboard did not open: ') + (e.message || e);
@@ -303,6 +317,9 @@ mgu.run({
         function rect() {
             const pl = ctx.display && ctx.display.place, s = (pl && pl.scale) || 1;
             const even = (v, max) => Math.min(max, Math.max(16, Math.round(v / 2) * 2));
+            // iDrive 8: the area (2880 x 764) is wider than ytdec's 2048 and than any film: a 16:9 frame as tall as the
+            // area, as BeeMTube2 asks there
+            if (pl && pl.full && ID8) return even(Math.min(2048, pl.h * 16 / 9), 2048) + 'x' + even(pl.h, 2048);
             if (pl && pl.full) return even(pl.w, 2048) + 'x' + even(pl.h, 2048);
             return even(BOX.w * s, 1920) + 'x' + even(BOX.h * s, 720);
         }
@@ -1313,7 +1330,7 @@ mgu.run({
         // the channels, filtered by chanQ (the keyboard: one letter = names starting with it, else names holding it)
         let chanQ = '';
         function findChannel() {
-            spell(ctx.app, translate('Find a channel')).then((t) => {
+            askText(translate('Find a channel'), translate('Find')).then((t) => {
                 if (t === null || t === undefined) { ui.open('VIEW'); return; }
                 chanQ = String(t).trim(); vs('subs').sy = 0; vs('subs').off = {}; dirty = true;
                 show('subs'); ui.open('VIEW');
