@@ -19,6 +19,19 @@ car for Kino yet.
 | Screen, input | the controller and touch, the HMI speller | 2880 x 764 app area, touch, its own keyboard (`kit/runtime/keyboard.js`) | an ID8 layout in the kit, keyboard search |
 | SSH, network | ENET cable; mgu-uplink | the same tools | the same |
 
+## Measured on a car (December 2026)
+
+A G-series iDrive 8 (firmware `22w38`), from the Store's Save logs, before kn-check8's report worked:
+
+- Linux 4.14 (Apollo Lake), 4 cores, 7.5 GB RAM (about 3.9 GB free with the car's own programs running).
+- `/var/opt`: 33 GB free. `/` (and `/var`): **63 MB free**: nothing of Kino's goes there.
+- MainApp: `oap-mainapp21` runs the apps (`/usr/bin/node ... /usr/lib/oap-mainapp21/src/main.js`).
+- Node 8 at `/usr/bin/node` (BeeMTube2's `ytd.js` runs on it); mgu-python 1.0.3 runs (BeeMTube2's `ytfetch.py`);
+  jap-node22 22.23.4 installed (from BeeMTube2's source); mgu-deploy 0.8.51; mgu-render 0.8.3.
+- BeeMTube2 0.9.0 with jap-ridetube-d 8.0.0 installed and running.
+- Still to learn (kn-check8 0.1.1): the C library and loader, ytdec's libraries, the dynamic players, the sound
+  devices, BeeMTube2's sound route there.
+
 ## Layout (refines HANDOFF.md's)
 
 - **One service for both cars.** `native/kn-kino-d` stays the only service, with `mguHmi: ["ID7", "ID8"]`, and picks
