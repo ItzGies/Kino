@@ -39,7 +39,7 @@ async function main() {
     send({ ev: 'playlist', id: 'x', title: '', items: [] });
     hu.handlers && hu.handlers.BTN_LIST && hu.handlers.BTN_LIST();
     send({ ev: 'state', state: 'playing', pct: null, id: ep.id, title: 'Family Matters Again S1 E2', buffering: false });
-    send({ ev: 'time', elapsed: 1250000, total: 1320000 });
+    send({ ev: 'time', elapsed: 1290000, total: 1320000 });
     await frame(600); await frame(600);
     const stillB = raw(['-v', 'error', '-f', 'lavfi', '-i', 'gradients=size=1600x520:seed=9', '-frames:v', '1', '-vf', 'format=rgba', '-f', 'rawvideo', '-'], 1600 * 520 * 4);
     const still = { data: stillB, w: 1600, h: 520 };
@@ -54,9 +54,17 @@ async function main() {
     tap('ov:a'); await frame(300);
     tap('ov:close' === 'x' ? 'ov:close' : 'ov:bar'); await frame(100);   // (a press on the bar toggles: once more to play on)
     tap('ov:bar'); await frame(100);
-    send({ ev: 'time', elapsed: 1262000, total: 1320000 });
+    send({ ev: 'time', elapsed: 1296000, total: 1320000 });
     await sleep(4500); await frame(600);
     shot('7-player-credits-hidden', still, true);
+    // waiting for the stream: the spinner over the picture, then round the pause button with the controls up
+    send({ ev: 'state', state: 'playing', pct: null, id: ep.id, title: 'Family Matters Again S1 E2', buffering: true });
+    await sleep(4500); await frame(300); await frame(300);   // (the controls hide again)
+    shot('7b-player-buffering', still, true);
+    tap('ov:bar'); await frame(300); await frame(300);
+    shot('7c-player-buffering-controls', still, true);
+    send({ ev: 'state', state: 'playing', pct: null, id: ep.id, title: 'Family Matters Again S1 E2', buffering: false });
+    await frame(300);
     speed(60); await sleep(1200); await frame(600);
     shot('8-driving-credits', null, true);
     process.exit(0);

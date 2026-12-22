@@ -54,11 +54,14 @@ async function stage() {
                 if (m.cmd === 'thumb') { if (!pics[m.id]) pics[m.id] = picture(n++); send({ ev: 'thumb', id: m.id, w: 320, h: 180, rgba: pics[m.id] }); }
                 if (m.cmd === 'auth_status') send({ ev: 'auth', state: 'signed_in' });
                 if (m.cmd === 'hello') send({ ev: 'hello', service: '0.1.4', caps: ['kino', 'related', 'remote', 'subs', 'subs_toggle', 'loop'] });
+                // (KINO_STAGE_FEED_MS: the catalogs answer this late - the pages on their way, for the previews)
+                if (m.cmd === 'feed' && process.env.KINO_STAGE_FEED_MS && !m.late) { const late = Object.assign({}, m, { late: true }); setTimeout(() => c.emit('data', JSON.stringify(late) + '\n'), Number(process.env.KINO_STAGE_FEED_MS)); continue; }
                 if (m.cmd === 'feed' && m.which === 'home') send({ ev: 'feed', which: 'home', items: MOVIES.map(movie), shelves: [{ title: 'Popular movies', items: MOVIES.map(movie) }, { title: 'Featured movies', items: MOVIES.slice().reverse().map(movie) }] });
                 if (m.cmd === 'feed' && m.which === 'subs') send({ ev: 'feed', which: 'subs', items: SHOWS.map(show), shelves: [{ title: 'Popular series', items: SHOWS.map(show) }, { title: 'Featured series', items: SHOWS.slice().reverse().map(show) }] });
                 if (m.cmd === 'feed' && (m.which === 'wl' || m.which === 'hist')) send({ ev: 'feed', which: m.which, items: (m.which === 'wl' ? [MOVIES[2]] : [MOVIES[2], MOVIES[4], MOVIES[0]]).map(movie), shelves: [] });
                 if (m.cmd === 'playlists') send({ ev: 'playlists', items: SHOWS.slice(0, 2).map((x) => ({ id: id('s' + x[0]), title: x[0], count: null, meta: ['Last: S1 E2'], thumb: id('s' + x[0]), poster: true })) });
-                if (m.cmd === 'positions') send({ ev: 'positions', items: [{ id: id('m' + MOVIES[2][0]), ms: 2400000, total: 8100000, done: false, at: Date.now(), title: MOVIES[2][0], duration_s: 8100 }] });
+                if (m.cmd === 'positions') send({ ev: 'positions', items: [{ id: id('m' + MOVIES[2][0]), ms: 2400000, total: 8100000, done: false, at: Date.now(), title: MOVIES[2][0], duration_s: 8100 },
+                    { id: id('e1ep'), ms: 1320000, total: 1320000, done: true, at: Date.now() - 86400000, title: 'S1 E1 \u00b7 Pilot', duration_s: 1320 }] });
                 if (m.cmd === 'playlist') send({ ev: 'playlist', id: m.id, title: SHOWS[0][0], items: [1, 2, 3, 4, 5, 6, 7, 8].map((e) => ({ id: id('e' + e + 'ep'), title: 'S1 E' + e + ' \u00b7 ' + ['Pilot', 'The Bicycle', 'Come Fly', 'The Incident', 'Coal Digger', 'Run for Your Wife', 'En Garde', 'Great Expectations'][e - 1], channel: SHOWS[0][0], duration_s: 1320, meta: ['2009-10-0' + e] })) });
                 if (m.cmd === 'related') send({ ev: 'related', id: m.id, items: [{ id: id('e3ep'), title: 'S1 E3 \u00b7 Come Fly', channel: SHOWS[0][0], duration_s: 1320, meta: [] }] });
                 if (m.cmd === 'addons') send({ ev: 'addons', items: [{ name: 'Cinemeta', ok: true, resources: ['catalog', 'meta'] }, { name: 'OpenSubtitles v3', ok: true, resources: ['subtitles'] }, { name: 'My streams', ok: true, resources: ['stream'] }] });

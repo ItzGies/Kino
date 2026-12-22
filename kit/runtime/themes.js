@@ -33,6 +33,16 @@ const THEMES = {
         glow: '#e9f2ff40', stripes: ['#e9f2ff'], oil: '#e9f2ff', bar: '#c9d3df', sel: '#ffffff', marker: '#ffffff', ramp: ['#6d7785', '#c9d6e6', '#ffffff'],
         hotRamp: ['#6d7785', '#c9d6e6', '#e9f2ff', '#ff9a9a', '#ff4040'],
     },
+    // Kino's own colours (apps/kn_kino: the night blue-greys, the coral accent), for its kit-drawn sheets (Settings, the
+    // keyboard); an app names its theme in app.json ("theme"), a user's choice in the settings goes first
+    kino: {
+        name: 'Kino',
+        bg: '#0b0f17', panelTop: '#161c28', panelBottom: '#0e131d', panelEdge: '#26304a',
+        tab: '#eef1f6', track: '#1c2433', tick: '#4c5666', text: '#eef1f6', dim: '#8f99ad',
+        accent: '#ff6a3d', accent2: '#ff9a7a', ok: '#43d3c0', warn: '#ffc94d', crit: '#ef2b2d', cold: '#7fd1ff',
+        glow: '#ff6a3d40', stripes: ['#ff6a3d'], oil: '#ff6a3d', bar: '#ff6a3d', sel: '#ff6a3d', selText: '#ffffff', marker: '#ff6a3d',
+        ramp: ['#8a3a20', '#ff6a3d', '#ffb39a'], hotRamp: ['#8a3a20', '#ff6a3d', '#ff6a3d', '#ff4020', '#ef2b2d'],
+    },
     amber: {
         name: 'Night Amber',
         bg: '#060504', panelTop: '#1a1815', panelBottom: '#0d0c0a', panelEdge: '#2e2a24',

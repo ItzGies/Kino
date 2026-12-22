@@ -207,3 +207,61 @@ First version, forked from RideTube (app 0.7.4, jap-ridetube-d 0.5.15; its histo
   installed again on an iDrive 7.
 - README: iDrive 8 install (jap-node22 from BeeMTube2's source for now).
 - Other car: none (iDrive 7 unchanged).
+
+## App 0.5.4, kn-kino-d 0.1.12: touch-ups (the player's mark, Kino's colours, recent searches, two-line titles, pictures held while a film plays)
+
+### The player's mark
+
+- The player (and the podcast view) drew a clapperboard in the HMI's home button corner on iDrive 7: RideTube put
+  its Home tab's icon there, and Kino's first tab (Movies) has a clapperboard. It is Kino's mark now; a tap there
+  still goes to the car's home screen.
+- iDrive 8 has no HMI column at the left: the home and back stand-ins are no longer drawn there (they showed as a
+  clapperboard over the player's own back button and a stray arrow).
+- Other car: both (one change for each).
+
+### Kino's colours in the kit's sheets
+
+- The keyboard and Settings sheets took the kit's default theme (M Tricolour: a red highlight on near-black). The kit
+  has a `kino` theme now (Kino's coral `#ff6a3d`, its night blue-greys), and an app names its theme in app.json
+  (`"theme"`, passed to the runtime by build.py; a user's theme setting still goes first). Both cars.
+
+### Recent searches on the iDrive 8 keyboard
+
+- The last searches show as chips under the field; a press runs one. While driving the keyboard opens with its keys
+  locked (grey, "Typing works only while parked") and the chips still work. iDrive 7 keeps the HMI's speller.
+
+### Two-line poster titles
+
+- A poster's title takes up to two lines (cut in the second), the rating and year under it; poster rows are 26 px
+  taller for it. Both cars.
+
+### Pictures held while a film plays (kn-kino-d 0.1.12)
+
+- For the stutter seen on the iDrive 7 car without a loading sign: while a film plays (not paused) the pictures go one
+  at a time instead of three at once, and the poster warm-up waits; the picture helper (`thumb.js --serve`, which
+  decodes JPEGs in JavaScript) runs at nice 10 always, so ytdec and the fetcher go first. Whether this was the cause
+  is still to be seen on the car (HANDOFF.md).
+- Other car: both.
+
+### A spinner while the stream catches up
+
+- The daemon says when a play is waiting for the stream (its state's `buffering`); the app now keeps it and shows a
+  coral arc going round: over the picture on a dark disc while the controls are hidden, round the pause button while
+  they show (and in the windowed player). Both cars.
+
+### Next episode and Up next
+
+- Next episode on an episode with no credits mark or chapters (a sitcom, say) shows at 4% of the length from the end,
+  at least 45 s and at most 90 s (was 2 to 6 minutes, which on a 22-minute episode came during the last scene).
+- After a film ends nothing plays by itself: Up next only follows an episode, and only to an episode. (Films never had
+  the Next episode button.) Both cars.
+
+### Library touches
+
+- Continue watching: a part-watched title shows "N min left" where the length was.
+- A title watched to the end has a teal tick in its top right corner (episode lists, shelves).
+- Movies and Series on their way show grey shapes where the featured title and the first shelf will be, instead of
+  "Loading…".
+- The featured title turns through the first shelf's top five every 8 s while the page is at its top and the
+  featured title is not the focused one; the next one's picture is asked ahead. Both cars.
+- Not done: "Ends at" in the player. The head unit's clock runs in UTC and Kino has no time zone to show local time.

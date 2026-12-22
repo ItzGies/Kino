@@ -15,6 +15,7 @@
 // Node 8: no ?. / ?? / catch without binding / object spread.
 const fs = require('fs');
 const path = require('path');
+const cp = require('child_process');
 const crypto = require('crypto');
 
 const CINEMETA = 'https://v3-cinemeta.strem.io/manifest.json';
@@ -291,6 +292,8 @@ Kino.prototype.warmPosters = function (shelves) {
     if (this.warming) return;
     this.warming = true;
     const next = () => {
+        // (a film playing: the warm-up waits - pictures are decoded in JavaScript, and ytdec needs the processor)
+        if (this.d.filmPlaying && this.d.filmPlaying()) { const tm = setTimeout(next, 5000); if (tm.unref) tm.unref(); return; }
         const id = ids.shift();
         if (!id) { this.warming = false; return; }
         this.d.posterData(id).then(next, next);
@@ -550,13 +553,17 @@ function install(Daemon, Account, h) {
         default: return onLine.call(this, line);
         }
     };
+    // a film playing (not paused): the picture work steps back for the decoder (one lane, no warm-up)
+    P.filmPlaying = function () { return this.state === 'playing' && !this.paused; };
+    // the queue a picture waits in: three at once, one at a time while a film plays
+    P.thumbLane = function () { return this.filmPlaying() ? 0 : this.thumbN++ % this.thumbQ.length; };
     // a key's picture: the item's own image URL through thumb.js --url
     P.thumbData = async function (id) {
         const e = this.kinoInit().keys[id];
         if (!e || !e.img) throw new Error('no picture');
         const tdir = path.join(this.opts.cacheDir, 'thumbs'), tf = path.join(tdir, id + '.rgba');
         try { const b = fs.readFileSync(tf); if (b.length === 230400) return b; } catch (x) { /* not yet */ }
-        const i = this.thumbN++ % this.thumbQ.length;
+        const i = this.thumbLane();
         const p = this.thumbQ[i].then(() => this.thumbFetch(['--url', e.img], 230400));
         this.thumbQ[i] = p.catch(() => {});
         const data = await p;
@@ -599,6 +606,10 @@ function install(Daemon, Account, h) {
     };
     P.thumbWorker = function (env) {
         const child = this.spawnFetchUid(this.opts.thumbCmd, ['--serve'], true);
+        // below the player in the processor's queue (nice 10): ytdec and the fetcher go first when both want it
+        if (child.pid && this.opts.thumbNice !== false) {
+            try { cp.execFile('renice', ['-n', '10', '-p', String(child.pid)], { timeout: 3000 }, () => {}); } catch (x) { /* no renice: as it is */ }
+        }
         const w = { child: child, env: env, n: 0, wait: {}, buf: Buffer.alloc(0), head: null, idleT: null };
         const werr = (m) => { const e = new Error(m); e.worker = true; return e; };
         w.fail = (m) => {
@@ -647,7 +658,7 @@ function install(Daemon, Account, h) {
         let data = null;
         try { const b = fs.readFileSync(tf); if (b.length === POSTER) data = b; } catch (x) { /* not yet */ }
         if (!data) {
-            const i = this.thumbN++ % this.thumbQ.length;
+            const i = this.thumbLane();
             const p = this.thumbQ[i].then(() => this.thumbFetch(['--poster', e.pimg], POSTER));
             this.thumbQ[i] = p.catch(() => {});
             try { data = await p; } catch (x) { this.log('poster ' + id + ': ' + x.message); return null; }

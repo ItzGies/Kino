@@ -89,4 +89,5 @@ and fetching several pictures at once, taking the CPU from ytdec. To read when S
 
     cd /var/opt/kn-kino-d/log; f=$(ls -t | head -1); grep -hE "buffering|restream|catch-up|roll at|head -> full|thumb|stall|fault" "$f" | tail -60
 
-and `top -b -n 1 | head -20` while it stutters. If it is the helper: hold it (no picture work) while a film plays.
+and `top -b -n 1 | head -20` while it stutters. kn-kino-d 0.1.12 already holds it (one picture at a time while a film plays, no warm-up, nice 10): if the stutter
+stays, look further (the log and top above).
