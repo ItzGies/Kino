@@ -104,7 +104,8 @@ your responsibility.
 
 ## Requirements
 
-- BMW with iDrive 7 (MGU, `ID7`), root SSH, the [MGU Store](https://github.com/robertnisipeanu/mgu-store) installed.
+- BMW with iDrive 7 (MGU, `ID7`) or iDrive 8 (MGU21, `ID8`: in testing, see below), the
+  [MGU Store](https://github.com/robertnisipeanu/mgu-store) installed.
 - Internet through the Store's uplink (phone hotspot, Wi-Fi, LTE stick).
 - From the Store's sources: `mgu-render` 0.6.11+, `mgu-deploy` 0.7.0, `mgu-python` 1.0.2, `mgu-inputgate` 1.0.0;
   from `JustAnotherPU/mgu-apps`: `jap-node22`. Kino adds `kn-ffmpeg` (a minimal FFmpeg 6.1.2, ~20 MB on `/var/opt`).
@@ -120,6 +121,18 @@ already on it, and installs the two tools from programs committed by the `prebui
 3. Store -> **Kino** -> Install. It brings `kn-kino-d` and `kn-ffmpeg`. Restart the head unit if the Store asks.
 4. Open Kino. Movies and Series show Cinemeta's catalogs at once. To play anything, add a direct-link stream addon
    (see [above](#stream-addons-you-need-a-direct-link-addon)).
+
+### iDrive 8 (in testing)
+
+Kino's iDrive 8 version is its own app, **Kino** (`kn_kino8`, touch only, an on-screen keyboard), on the same
+service. Its sound goes through BMW's dynamic media player the way BeeMTube2 found on a G-series; nothing of the car is
+asked until Kino is open and the head unit has been up 30 s. Not yet confirmed on a car: please report what you see.
+
+1. Node.js 22 for iDrive 8: Sources -> Add source -> `waliworld/iDrive8-RideTube` -> Releases (BeeMTube2's source
+   lists `jap-node22` for iDrive 8; skip if BeeMTube2 is installed).
+2. Sources -> Add source -> `ItzGies/Kino` -> **Branch** -> `main` (or the branch you are asked to test).
+3. Store -> **Kino** (the iDrive 8 one) -> Install: it brings `kn-kino-d`, `kn-ffmpeg` and the GPU renderer. Restart the
+   head unit if the Store asks.
 
 ## Settings
 

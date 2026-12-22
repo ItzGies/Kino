@@ -89,7 +89,9 @@ A G-series iDrive 8 (firmware `22w38`), from the Store's Save logs, before kn-ch
    start, Kino's names (`kn_kino…`, `Kino`, logging id `KNB8` for the item id's B8). Tested end to end on a stand-in
    iDrive 8 (`KINO_CAR=8 node test/test_kino.js`), which found two races in the switch to the whole audio (fixed for
    both cars). Left: BeeMTube2's ALSA player (off), and the car itself.
-5. **Packaging and CI:** `mguHmi` on the service and kn-ffmpeg, jap-node22 for iDrive 8, the `kn_kino8` entry, the
+5. **Done (branch `idrive8-package`): packaging:** `kn_kino8` in `mgu-repo.json` as a repo-tree source package
+   (`apps/kn_kino8`, made by `tools/stage_kino8.py`, kept by CI), the tools offered on ID8, jap-node22 from BeeMTube2's
+   source (README). Was: `mguHmi` on the service and kn-ffmpeg, jap-node22 for iDrive 8, the `kn_kino8` entry, the
    shared tests run against a fake iDrive 7 MediaPlayer and a fake iDrive 8 dynamic player.
 6. **On an iDrive 8 car:** DESIGN.md §6, then the roll switches and the processor while playing.
 

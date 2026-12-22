@@ -1,0 +1,234 @@
+{
+ "id": "kn_kino8",
+ "title": "Kino",
+ "version": "0.5.3",
+ "screens": [
+  {
+   "name": "VIEW",
+   "kind": "canvas",
+   "title": "Kino",
+   "hmi": false,
+   "fill": true,
+   "bg": "#0b0f17",
+   "buttons": [
+    [
+     "BTN_PLAY",
+     "Play"
+    ],
+    [
+     "BTN_RW",
+     "-10 s"
+    ],
+    [
+     "BTN_FF",
+     "+10 s"
+    ],
+    [
+     "BTN_LIST",
+     "Player"
+    ],
+    [
+     "BTN_FIND",
+     "Search"
+    ]
+   ]
+  }
+ ],
+ "popups": null,
+ "settings": [
+  {
+   "key": "language",
+   "label": "Language",
+   "type": "choice",
+   "default": "auto",
+   "options": [
+    [
+     "auto",
+     "Auto"
+    ],
+    [
+     "en",
+     "English"
+    ],
+    [
+     "fr",
+     "Fran\u00e7ais"
+    ],
+    [
+     "nl",
+     "Nederlands"
+    ],
+    [
+     "de",
+     "Deutsch"
+    ],
+    [
+     "es",
+     "Espa\u00f1ol"
+    ],
+    [
+     "it",
+     "Italiano"
+    ],
+    [
+     "pt",
+     "Portugu\u00eas"
+    ],
+    [
+     "pl",
+     "Polski"
+    ],
+    [
+     "ru",
+     "\u0420\u0443\u0441\u0441\u043a\u0438\u0439"
+    ],
+    [
+     "zh-CN",
+     "\u4e2d\u6587"
+    ],
+    [
+     "ko",
+     "\ud55c\uad6d\uc5b4"
+    ]
+   ]
+  },
+  {
+   "key": "fill",
+   "label": "Fill the screen (crops the video; off: black side bars)",
+   "type": "bool",
+   "default": false,
+   "reset": 2
+  },
+  {
+   "key": "quality",
+   "label": "Stream quality",
+   "type": "choice",
+   "default": "auto",
+   "options": [
+    [
+     "auto",
+     "Auto (720p on Wi-Fi, 480p on phone data)"
+    ],
+    [
+     "1080",
+     "1080p (most data)"
+    ],
+    [
+     "720",
+     "720p"
+    ],
+    [
+     "480",
+     "480p (less data)"
+    ],
+    [
+     "360",
+     "360p (least data)"
+    ]
+   ]
+  },
+  {
+   "key": "audio",
+   "label": "Sound language",
+   "type": "choice",
+   "default": "orig",
+   "options": [
+    [
+     "orig",
+     "Original"
+    ],
+    [
+     "en",
+     "English"
+    ],
+    [
+     "nl",
+     "Nederlands"
+    ],
+    [
+     "fr",
+     "Fran\u00e7ais"
+    ],
+    [
+     "de",
+     "Deutsch"
+    ],
+    [
+     "es",
+     "Espa\u00f1ol"
+    ],
+    [
+     "it",
+     "Italiano"
+    ],
+    [
+     "pt",
+     "Portugu\u00eas"
+    ],
+    [
+     "pl",
+     "Polski"
+    ],
+    [
+     "ru",
+     "\u0420\u0443\u0441\u0441\u043a\u0438\u0439"
+    ]
+   ]
+  },
+  {
+   "key": "repeat",
+   "label": "Repeat: play the video again when it ends",
+   "type": "bool",
+   "default": false
+  },
+  {
+   "key": "subtitles",
+   "label": "Subtitles",
+   "type": "bool",
+   "default": true,
+   "reset": 1
+  },
+  {
+   "key": "video_driving",
+   "label": "Video while driving (passengers only, car coded for it, at your own risk)",
+   "type": "bool",
+   "default": false
+  },
+  {
+   "key": "store_proxy",
+   "label": "Use the MGU Store's proxy",
+   "type": "bool",
+   "default": false
+  },
+  {
+   "key": "battery",
+   "label": "Parked: pause when the 12 V battery is under",
+   "type": "choice",
+   "default": "65",
+   "options": [
+    [
+     "60",
+     "60 %"
+    ],
+    [
+     "65",
+     "65 %"
+    ],
+    [
+     "70",
+     "70 %"
+    ],
+    [
+     "0",
+     "Never"
+    ]
+   ]
+  }
+ ],
+ "config": null,
+ "startWidget": null,
+ "stateIds": {
+  "VIEW": 3000
+ },
+ "hmi": "ID8"
+}

@@ -195,3 +195,15 @@ First version, forked from RideTube (app 0.7.4, jap-ridetube-d 0.5.15; its histo
   long ago: no wait) and `test_kino.js` with `KINO_CAR=8` now starts at 60 s with the 150 s rule (only the app's hello
   lets it play). The test starts the daemon as the service does (not awaited).
 - Other car: none (iDrive 7 has no such wait).
+## Kino for iDrive 8 in the Store (step 5 of docs/IDRIVE8.md)
+
+- `mgu-repo.json` lists `kn_kino8`, the iDrive 8 app (`mguHmi: ["ID8"]`, needs kn-kino-d 0.1.11, mgu-render 0.6.11,
+  mgu-deploy 0.7.16): a repo-tree source package in `apps/kn_kino8` (`mgu-app.json`, the entry module `src/boot.js`
+  and the staged tree in `package/`), which the head unit links against an installed app's oap-sdk. It is made from
+  `apps/kn_kino` by `build.py --hmi ID8` and `tools/stage_kino8.py`; the `prebuilt` workflow makes and commits it again
+  when the app or the kit change. The committed folder links with the MGU Store's own linker (4 modules, no SDK asked
+  for by name).
+- kn-kino-d and kn-ffmpeg are offered on iDrive 8 too (`mguHmi: ["ID7", "ID8"]`): no file changes, so nothing is
+  installed again on an iDrive 7.
+- README: iDrive 8 install (jap-node22 from BeeMTube2's source for now).
+- Other car: none (iDrive 7 unchanged).

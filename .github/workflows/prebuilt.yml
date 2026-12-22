@@ -18,6 +18,12 @@ on:
       - native/kn-kino-d/ytd.js
       - native/kn-kino-d/test/**
       - kit/tools/oapgen/gen.js
+      - native/kn-kino-d/audio7.js
+      - native/kn-kino-d/audio8/**
+      # the iDrive 8 app (apps/kn_kino8) is made from these
+      - apps/kn_kino/**
+      - kit/**
+      - tools/stage_kino8.py
       - .github/workflows/prebuilt.yml
 permissions:
   contents: write
@@ -103,6 +109,7 @@ jobs:
           cd /tmp/kb
           git clone -q --depth 1 https://github.com/robertnisipeanu/mgu-store /tmp/mgu-store
           python3 kit/tools/build.py --hmi ID8 kn_kino
+          python3 tools/stage_kino8.py
           node kit/tools/test_node8.js
           node kit/tools/test_keyboard.js
           MGU_STORE=/tmp/mgu-store node kit/tools/test_mgu8.js
@@ -113,7 +120,8 @@ jobs:
           cp LICENSE THIRD_PARTY_LICENSES native/kn-kino-d/prebuilt/
           git config user.name "kino-prebuilt"
           git config user.email "kino-prebuilt@users.noreply.github.com"
-          git add -f native/kn-kino-d/prebuilt native/kn-ffmpeg/prebuilt
+          rm -rf apps/kn_kino8 && cp -a /tmp/kb/apps/kn_kino8 apps/   # the iDrive 8 app as the Store installs it (tools/stage_kino8.py)
+          git add -f native/kn-kino-d/prebuilt native/kn-ffmpeg/prebuilt apps/kn_kino8
           if git diff --cached --quiet; then echo "nothing changed"; exit 0; fi
-          git commit -m "prebuilt: ytdec and FFmpeg from ${GITHUB_SHA::7}"
+          git commit -m "prebuilt: ytdec, FFmpeg and the iDrive 8 app from ${GITHUB_SHA::7}"
           git push

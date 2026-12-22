@@ -6,7 +6,8 @@
   "title": "FFmpeg for Kino",
   "description": "A minimal FFmpeg 6.1.2 built for the MGU (LGPL parts only, OpenSSL linked in, ~10 MB each): Kino's fetcher reads the http(s) file with it, copies the H.264 picture out of the MKV or MP4 and turns the sound into AAC for the car's player. Nothing runs on its own.",
   "mguHmi": [
-    "ID7"
+    "ID7",
+    "ID8"
   ],
   "uninstallable": true,
   "files": [
