@@ -10,7 +10,7 @@ car for Kino yet.
 
 | | iDrive 7 (Kino today) | iDrive 8 | For Kino |
 |---|---|---|---|
-| Processor, libc, loader | x86-64, glibc 2.27, `/lib/ld-linux-x86-64.so.2`, no `/lib64` | the same (Intel MGU21) | ytdec, kn-ffmpeg and kinofetch.py should run unchanged |
+| Processor, libc, loader | x86-64, glibc 2.27, `/lib/ld-linux-x86-64.so.2`, no `/lib64` | the same (confirmed on a car, below) | ytdec, kn-ffmpeg and kinofetch.py run unchanged |
 | Python | mgu-python 3.12 | the same | kinofetch.py shared |
 | Node | Node 8 (apps, the daemon); jap-node22 for thumbnails | the same; jap-node22 from BeeMTube2's own source, not JustAnotherPU's | Kino ships jap-node22 for iDrive 8 itself (MIT, as BeeMTube2 does) |
 | Picture | ytdec into mgu-render's video layer | the same; mgu-render 0.6.10+ | shared. Only the older ytdec (RideTube 0.3.9's) is confirmed there; Kino's newer one is not |
@@ -29,8 +29,20 @@ A G-series iDrive 8 (firmware `22w38`), from the Store's Save logs, before kn-ch
 - Node 8 at `/usr/bin/node` (BeeMTube2's `ytd.js` runs on it); mgu-python 1.0.3 runs (BeeMTube2's `ytfetch.py`);
   jap-node22 22.23.4 installed (from BeeMTube2's source); mgu-deploy 0.8.51; mgu-render 0.8.3.
 - BeeMTube2 0.9.0 with jap-ridetube-d 8.0.0 installed and running.
-- Still to learn (kn-check8 0.1.1): the C library and loader, ytdec's libraries, the dynamic players, the sound
-  devices, BeeMTube2's sound route there.
+- kn-check8 0.1.1's report (same car, same day):
+  - glibc 2.27, `/lib/ld-linux-x86-64.so.2`, no `/lib64`: **kn-ffmpeg runs** (it needs only GLIBC 2.27).
+  - ytdec's libraries all there, under the names it asks for: `/usr/lib/libmfxhw64.so`, `libva.so.1`,
+    `libva-drm.so.1`, a libstdc++ with GLIBCXX 3.4.21 and CXXABI 1.3.9; `/dev/dri/renderD128`. **ytdec should load
+    unchanged** (what is left is how it decodes there, which BeeMTube2's picture on these cars suggests is fine).
+  - Node v8.16.2, jap-node22 v22.23.4, Python 3.12.15, `/usr/lib/someip.node`: all as on iDrive 7.
+  - Dynamic players: `DynamicMediaPlayer`, `...Interrupt`, `...Media`, `...Overlay`, `...TempLumMedia`,
+    `...TempMedia`. `OapGenericMedia` appears once in the SOME/IP description, not as an instance BeeMTube2 found.
+  - Sound card `apl_mgu` (SmartXbar), playback PCMs 0 and 1: room for BeeMTube2's own player (DirectRoute).
+  - Swap 3 GB; 4.7 GB free counting the cache.
+- BeeMTube2 **plays with sound** on this car (the owner). Its `state/sound.json` was empty when read, so which way
+  it kept is still to see: its Settings > Diagnostics after a play says it on the first line.
+- So: everything but the sound is shared as it is. The iDrive 8 work is the kit, the layout, the sound module and
+  the packaging.
 
 ## Layout (refines HANDOFF.md's)
 
