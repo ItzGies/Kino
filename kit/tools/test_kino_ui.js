@@ -100,8 +100,11 @@ async function main() {
         assert.ok(keys().indexOf('ov:play') >= 0, 'the player: ' + keys().join(' '));
         assert.ok(keys().indexOf('ov:qr') < 0, 'no On phone');
         assert.ok(keys().indexOf('ov:next') < 0, 'no Next episode at 5 min of 22');
-        send({ ev: 'time', elapsed: 1250000, total: 1320000 }); await frame(600); await frame(600);
-        assert.ok(keys().indexOf('ov:next') >= 0, 'Next episode in the credits: ' + keys().join(' '));
+        // no chapters: the last 4 % (45 to 90 s), not 2.5 min before the end of a sitcom
+        send({ ev: 'time', elapsed: 1170000, total: 1320000 }); await frame(600); await frame(600);
+        assert.ok(keys().indexOf('ov:next') < 0, 'no Next episode 2.5 min before the end');
+        send({ ev: 'time', elapsed: 1290000, total: 1320000 }); await frame(600); await frame(600);
+        assert.ok(keys().indexOf('ov:next') >= 0, 'Next episode in the last 30 s: ' + keys().join(' '));
     });
     await t('Quality: a list of what the streams offer; a pick asks for it and closes the list', async () => {
         send({ ev: 'qualities', id: ep2, list: ['1080', '720'], cur: '720' });
@@ -135,8 +138,13 @@ async function main() {
         send({ ev: 'state', state: 'playing', pct: null, id: id('m' + MOVIES[1][0]), title: MOVIES[1][0], buffering: false });
         send({ ev: 'time', elapsed: 6300000, total: 6420000 }); await frame(600); await frame(600);
         assert.ok(keys().indexOf('ov:next') < 0, 'no Next episode for a film');
+        // a film that ends: nothing else starts by itself (no Up next)
+        d.got.length = 0;
+        send({ ev: 'state', state: 'ended', pct: null, id: id('m' + MOVIES[1][0]), title: MOVIES[1][0], buffering: false });
+        await frame(600); await sleep(5600); await frame(600);
+        assert.strictEqual(d.got.filter((m) => m.cmd === 'play').length, 0, 'nothing played after a film: ' + JSON.stringify(d.got.filter((m) => m.cmd === 'play')));
         send({ ev: 'state', state: 'playing', pct: null, id: ep2, title: 'Family Matters Again S1 E2', buffering: false });
-        send({ ev: 'time', elapsed: 1250000, total: 1320000 }); await frame(600); await frame(600);
+        send({ ev: 'time', elapsed: 1290000, total: 1320000 }); await frame(600); await frame(600);
     });
     await t('Next episode stays while the controls hide, and a press plays the next one', async () => {
         await sleep(4600); await frame(400);

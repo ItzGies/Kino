@@ -222,3 +222,20 @@ First version, forked from RideTube (app 0.7.4, jap-ridetube-d 0.5.15; its histo
 - The daemon says when a play is waiting for the stream (its state's `buffering`); the app now keeps it and shows a
   coral arc going round: over the picture on a dark disc while the controls are hidden, round the pause button while
   they show (and in the windowed player). Both cars.
+
+### Next episode and Up next
+
+- Next episode on an episode with no credits mark or chapters (a sitcom, say) shows at 4% of the length from the end,
+  at least 45 s and at most 90 s (was 2 to 6 minutes, which on a 22-minute episode came during the last scene).
+- After a film ends nothing plays by itself: Up next only follows an episode, and only to an episode. (Films never had
+  the Next episode button.) Both cars.
+
+### Library touches
+
+- Continue watching: a part-watched title shows "N min left" where the length was.
+- A title watched to the end has a teal tick in its top right corner (episode lists, shelves).
+- Movies and Series on their way show grey shapes where the featured title and the first shelf will be, instead of
+  "Loading…".
+- The featured title turns through the first shelf's top five every 8 s while the page is at its top and the
+  featured title is not the focused one; the next one's picture is asked ahead. Both cars.
+- Not done: "Ends at" in the player. The head unit's clock runs in UTC and Kino has no time zone to show local time.
