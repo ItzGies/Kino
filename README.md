@@ -149,4 +149,5 @@ Settings is the cog at the bottom of the rail. Repeat and Zoom are on the player
 
 GPL-3.0-or-later. Kino is built on RideTube by JustAnotherPU and its contributors (the app kit, the daemon's
 playback engine, ytdec, the phone page): see the RideTube README and [THIRD_PARTY_LICENSES](THIRD_PARTY_LICENSES).
+The iDrive 8 parts of the kit come from [BeeMTube2](https://github.com/waliworld/iDrive8-RideTube) by Waliworld.
 RideTube's author asks that it not be sold or bundled in a paid product; Kino keeps that wish.
