@@ -17,7 +17,8 @@ accounts). This file can be deleted once its content has moved into the other do
 - Built and tested on the simulator only, not yet confirmed on the car: posters and the featured backdrop (0.3.0), the
   quality list (0.3.0), the new mark (0.3.1), sound language and the Audio list (0.4.0), the merged Library, shelves
   from disk, poster warm-up and the stream look-ahead (0.5.0).
-- Next: an iDrive 8 version (see below).
+- kn-kino-d 0.1.9: the iDrive 7 sound moved to `audio7.js`, unchanged (the first step to iDrive 8). Not yet on the car.
+- Next: an iDrive 8 version: the plan is in [IDRIVE8.md](IDRIVE8.md). A friend with an iDrive 8 car can test.
 
 ## Decisions (and why)
 
@@ -64,6 +65,8 @@ Goal: an improvement made for one car also reaches the other.
   - `idrive8/`: what is specific to iDrive 8.
 - First check what the iDrive 8 head unit can run (CPU, libc, program loader, Python, Node, how apps are drawn and how
   sound is played) before deciding how much is shared. The shared parts only stay shared if both cars can run them.
+  Done from BeeMTube2's findings: [IDRIVE8.md](IDRIVE8.md) has the answers, a refined layout (one service for both
+  cars, the sound picked at start) and a read-only check for an iDrive 8 car.
 - Rule for every change: the commit and the CHANGELOG entry say whether the other car needs it too. Changes still to be
   brought over are listed under "To port" in the CHANGELOG and removed when done. Ask a session to "check the
   changelog for anything not yet ported" to catch up.
