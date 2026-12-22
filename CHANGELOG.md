@@ -122,3 +122,10 @@ First version, forked from RideTube (app 0.7.4, jap-ridetube-d 0.5.15; its histo
   are fetched at once through it.
 - App: whether a picture is still wanted is checked against a set of the lists' ids worked out once per change, not
   the whole list rebuilt and searched for every waiting tile on every frame.
+
+## kn-kino-d 0.1.9: the iDrive 7 sound in a module of its own
+
+- The iDrive 7 sound (BMW's MediaPlayer over SOME/IP: the descriptions, connect, `playFile`, `setTime`, release) moved
+  from `ytd.js` to `audio7.js`, unchanged, so the daemon can pick the car's sound at start once there is an iDrive 8
+  one (docs/IDRIVE8.md). Nothing changes on the car; the tests pass as before.
+- Other car: iDrive 8 needs it (it is the base of its sound module); nothing to port by hand.
