@@ -182,6 +182,32 @@ First version, forked from RideTube (app 0.7.4, jap-ridetube-d 0.5.15; its histo
 - iDrive 7: every tap target of Movies, Series, an episode list and the Library at the same place as in 0.5.2 (71
   compared); `test_kino_ui.js` passes. Nothing to see change there.
 
+## kn-kino-d 0.1.11: iDrive 8, the car's sound from when the app opens, not 2.5 minutes after the start
+
+- BeeMTube2 keeps away from the car's SOME/IP for 150 s after the head unit starts: a car's Store apps went missing
+  at some starts when its service asked in the same seconds as the app manager and the Store's start step (its notes:
+  not proven the cause). Kino now ends that wait when its app connects (the app manager has started, registered the
+  apps and launched ours: that window is over), from 30 s after the start at the earliest; without the app, 150 s
+  as before. The sound is made ready at that moment, so a play does not wait for it.
+- Measured on the G-series iDrive 8 (22 Dec, the Store's logs): the app manager started at 12.8 s, the HMI was up at
+  about 16 s and the Store's own app drew at about 37 s.
+- Tests: `test/id8/test_settle.js` (no app: 150 s; the app at 60 s: at once; the app at 10 s: at 30 s; a unit up
+  long ago: no wait) and `test_kino.js` with `KINO_CAR=8` now starts at 60 s with the 150 s rule (only the app's hello
+  lets it play). The test starts the daemon as the service does (not awaited).
+- Other car: none (iDrive 7 has no such wait).
+## Kino for iDrive 8 in the Store (step 5 of docs/IDRIVE8.md)
+
+- `mgu-repo.json` lists `kn_kino8`, the iDrive 8 app (`mguHmi: ["ID8"]`, needs kn-kino-d 0.1.11, mgu-render 0.6.11,
+  mgu-deploy 0.7.16): a repo-tree source package in `apps/kn_kino8` (`mgu-app.json`, the entry module `src/boot.js`
+  and the staged tree in `package/`), which the head unit links against an installed app's oap-sdk. It is made from
+  `apps/kn_kino` by `build.py --hmi ID8` and `tools/stage_kino8.py`; the `prebuilt` workflow makes and commits it again
+  when the app or the kit change. The committed folder links with the MGU Store's own linker (4 modules, no SDK asked
+  for by name).
+- kn-kino-d and kn-ffmpeg are offered on iDrive 8 too (`mguHmi: ["ID7", "ID8"]`): no file changes, so nothing is
+  installed again on an iDrive 7.
+- README: iDrive 8 install (jap-node22 from BeeMTube2's source for now).
+- Other car: none (iDrive 7 unchanged).
+
 ## App 0.5.4, kn-kino-d 0.1.12: touch-ups (the player's mark, Kino's colours, recent searches, two-line titles, pictures held while a film plays)
 
 ### The player's mark

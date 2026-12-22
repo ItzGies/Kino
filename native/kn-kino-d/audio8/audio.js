@@ -859,6 +859,7 @@ const DEFAULTS = {
     // on iDrive 8 nothing is asked of the car until the head unit has been up this long (BeeMTube2 0.4.6: a car's
     // Store apps went missing at some starts otherwise); audio8/index.js waits for it
     settleS: 150,
+    appFloorS: 30,              // ... but with Kino's app up (audio8/index.js appSeen), from 30 s after the unit's start
     uptimeFile: '/proc/uptime',
     codeScan: false,
     codeHomes: ['oap_12209'],   // the BMW app whose player code sdkread.js reads first

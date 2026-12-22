@@ -27,6 +27,23 @@
       }
     },
     {
+      "id": "kn_kino8",
+      "kind": "app",
+      "path": "apps/kn_kino8",
+      "build": "unit",
+      "title": "Kino",
+      "description": "Movies and series in the car, for iDrive 8, from Stremio addons (Cinemeta's catalogs built in; add stream addons from the phone page): the sound through the car's media player, the picture only while parked (a podcast view while driving). Touch only. In testing on iDrive 8.",
+      "mguHmi": [
+        "ID8"
+      ],
+      "uninstallable": true,
+      "requires": {
+        "kn-kino-d": "0.1.11",
+        "mgu-render": "0.6.11",
+        "mgu-deploy": "0.7.16"
+      }
+    },
+    {
       "id": "kn-kino-d",
       "kind": "tool",
       "path": "native/kn-kino-d"

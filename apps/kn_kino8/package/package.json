@@ -1,0 +1,44 @@
+{
+  "name": "kn_kino8",
+  "version": "0.5.3",
+  "description": "Movies and series in the car, for iDrive 8, from Stremio addons (Cinemeta's catalogs built in; add stream addons from the phone page): the sound through the car's media player, the picture only while parked (a podcast view while driving). Touch only. Needs the kn-kino-d tool and the GPU renderer (mgu-render). In development.",
+  "private": false,
+  "main": "javascript/runner.js",
+  "mguHmi": [
+    "ID8"
+  ],
+  "oapAppSettings": {
+    "maxDiskUsage": 20971520,
+    "cpuLimit": 60,
+    "memoryThresholdKB": 196608,
+    "priority": "PRIO_LOW",
+    "visibility": "FOREGROUND",
+    "latencyClass": "FOREGROUND",
+    "loggingId": "KNB8",
+    "userLoginRequired": false,
+    "backgroundPriority": 200,
+    "someipManifest": "manifest.json"
+  },
+  "files": [
+    "javascript",
+    "manifest.json",
+    "package.json",
+    "permissions.json",
+    "npm-shrinkwrap.json",
+    "rhmiData",
+    "app",
+    "LICENSE",
+    "LICENSE.kit",
+    "THIRD_PARTY_LICENSES"
+  ],
+  "dependencies": {
+    "oap-sdk": "24.10.2"
+  },
+  "engines": {
+    "node": ">=8.7.0"
+  },
+  "author": "custom",
+  "license": "GPL-3.0-or-later",
+  "mguLocalOnly": true,
+  "productName": "Kino"
+}
