@@ -662,7 +662,7 @@ async function runInner(impl) {
     }
     const ui = new Ui(app);
     const settings = new Settings(SPEC.settings);
-    const display = new Display(ui, log, SPEC, settings, () => themes.theme(settings.get('theme')));
+    const display = new Display(ui, log, SPEC, settings, () => themes.theme(settings.get('theme') || SPEC.theme));
     ui.display = display;
     const ctx = {
         app, ui, settings, log, spec: SPEC, dataDir: DATA_DIR, display, widget,
@@ -672,7 +672,7 @@ async function runInner(impl) {
          */
         background(name, on) { return life.hold(name, on); },
         signals: require('./signals'),
-        theme: () => themes.theme(settings.get('theme')),
+        theme: () => themes.theme(settings.get('theme') || SPEC.theme),
         /**
          * hmiLanguage(fn): the car's HMI language ("ru_RU", "en_GB": the SDK's CurrentVehicleUnits, the same source
          * that picks the string table the HMI shows), null when unknown; fn(lang) when it changes.

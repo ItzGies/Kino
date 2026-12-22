@@ -326,12 +326,30 @@ async function main() {
             assert.ok(new Set(got.map((b) => b[0])).size === 5, 'each its own (answers out of order matched by n)');
             await assert.rejects(d.thumbFetch(['nope'], 8), /no picture/);
             assert.strictEqual(fs.readFileSync(starts, 'utf8').length, 1, 'one helper start for all of them');
+            // below the player in the processor's queue: nice 10 (field 19 of /proc/<pid>/stat), where renice runs
+            if (fs.existsSync('/proc/' + d.thumbW.child.pid + '/stat')) {
+                await sleep(300);
+                const st = fs.readFileSync('/proc/' + d.thumbW.child.pid + '/stat', 'utf8'), f = st.slice(st.lastIndexOf(')') + 2).split(' ');
+                assert.strictEqual(Number(f[16]), 10, 'the helper at nice 10: ' + f[16]);
+            }
             d.thumbW.stop();
             await sleep(200);
             d.opts.thumbServe = false;
             assert.strictEqual((await d.thumbFetch(['ok'], 8)).length, 8, 'one per picture, as before, when switched off');
             assert.strictEqual(fs.readFileSync(starts, 'utf8').length, 2);
         } finally { d.opts.thumbCmd = keep.cmd; d.opts.thumbServe = undefined; }
+    });
+    await t('pictures while a film plays: one at a time and no warm-up; three at once otherwise', async () => {
+        const was = { state: d.state, paused: d.paused };
+        try {
+            d.state = 'playing'; d.paused = false;
+            assert.deepStrictEqual([d.thumbLane(), d.thumbLane(), d.thumbLane()], [0, 0, 0], 'one lane while playing');
+            assert.ok(d.filmPlaying());
+            d.paused = true;
+            assert.ok(!d.filmPlaying(), 'paused: not held');
+            const l = [d.thumbLane(), d.thumbLane(), d.thumbLane()];
+            assert.strictEqual(new Set(l).size, 3, 'three lanes when not playing: ' + l);
+        } finally { d.state = was.state; d.paused = was.paused; }
     });
     await t('unit: ranking, BAD_RE, subtitles parser, offers', async () => {
         const s = (name, title, extra) => Object.assign({ name: name, title: title, url: 'https://x/y' }, extra || {});

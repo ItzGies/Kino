@@ -182,7 +182,9 @@ First version, forked from RideTube (app 0.7.4, jap-ridetube-d 0.5.15; its histo
 - iDrive 7: every tap target of Movies, Series, an episode list and the Library at the same place as in 0.5.2 (71
   compared); `test_kino_ui.js` passes. Nothing to see change there.
 
-## App 0.5.4: Kino's mark in the player's corner
+## App 0.5.4, kn-kino-d 0.1.12: touch-ups (the player's mark, Kino's colours, recent searches, two-line titles, pictures held while a film plays)
+
+### The player's mark
 
 - The player (and the podcast view) drew a clapperboard in the HMI's home button corner on iDrive 7: RideTube put
   its Home tab's icon there, and Kino's first tab (Movies) has a clapperboard. It is Kino's mark now; a tap there
@@ -190,3 +192,27 @@ First version, forked from RideTube (app 0.7.4, jap-ridetube-d 0.5.15; its histo
 - iDrive 8 has no HMI column at the left: the home and back stand-ins are no longer drawn there (they showed as a
   clapperboard over the player's own back button and a stray arrow).
 - Other car: both (one change for each).
+
+### Kino's colours in the kit's sheets
+
+- The keyboard and Settings sheets took the kit's default theme (M Tricolour: a red highlight on near-black). The kit
+  has a `kino` theme now (Kino's coral `#ff6a3d`, its night blue-greys), and an app names its theme in app.json
+  (`"theme"`, passed to the runtime by build.py; a user's theme setting still goes first). Both cars.
+
+### Recent searches on the iDrive 8 keyboard
+
+- The last searches show as chips under the field; a press runs one. While driving the keyboard opens with its keys
+  locked (grey, "Typing works only while parked") and the chips still work. iDrive 7 keeps the HMI's speller.
+
+### Two-line poster titles
+
+- A poster's title takes up to two lines (cut in the second), the rating and year under it; poster rows are 26 px
+  taller for it. Both cars.
+
+### Pictures held while a film plays (kn-kino-d 0.1.12)
+
+- For the stutter seen on the iDrive 7 car without a loading sign: while a film plays (not paused) the pictures go one
+  at a time instead of three at once, and the poster warm-up waits; the picture helper (`thumb.js --serve`, which
+  decodes JPEGs in JavaScript) runs at nice 10 always, so ytdec and the fetcher go first. Whether this was the cause
+  is still to be seen on the car (HANDOFF.md).
+- Other car: both.

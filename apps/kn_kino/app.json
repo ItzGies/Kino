@@ -12,6 +12,7 @@
   "vendor": "custom",
   "loggingId": "OAK7",
   "iconGlyph": "KN",
+  "theme": "kino",
   "signals": {
     "de.bmw.infotainment.vehicle.Vehicle2": {
       "statusCarSpeed2": "rs"

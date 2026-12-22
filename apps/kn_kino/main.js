@@ -91,7 +91,7 @@ let TOPB = 38;                                           // the top bar's top (t
 let WIDE = { tw: 344, th: 194, p: 372 };                 // 16:9 tiles (episodes); posters are 184 x 276
 // (Kino) the tile size of a shelf: tall posters (movies, series) or wide pictures (episodes, Search's own tiles)
 function geom(poster) {
-    if (poster) { TW = 184; TH = 276; PITCH = 206; TILE_H = TH + 78; } else { TW = WIDE.tw; TH = WIDE.th; PITCH = WIDE.p; TILE_H = TH + 98; }
+    if (poster) { TW = 184; TH = 276; PITCH = 206; TILE_H = TH + 104; }   // (a title in up to two lines, its line under it) else { TW = WIDE.tw; TH = WIDE.th; PITCH = WIDE.p; TILE_H = TH + 98; }
     // the tiles that fit whole, the next one peeking: 7 posters or 4 pictures on iDrive 7's page, 10 or 5 on iDrive 8's
     PER_ROW = Math.floor((W - TILE_X - TW) / PITCH) + 1;
 }
@@ -248,22 +248,26 @@ mgu.run({
         // (an error or why not in its info line), or the Search page (left without a search: back on the page)
         // text from the driver: the HMI's speller (iDrive 7), or on iDrive 8 the kit's on-screen keyboard (the HMI has no
         // speller for apps there). Resolves with the text, or null when closed without OK.
-        function askText(title, action) {
+        // chips: ready answers under the field (recent searches; a press runs one); locked: typing not allowed now
+        // (driving): the keys grey, the chips still work.
+        function askText(title, action, chips, locked) {
             if (!ID8) return spell(ctx.app, title);
             return new Promise((resolve) => {
                 let done = false;
-                const sh = keyboardSheet({ title: title, hint: title, action: action || translate('Search'), onDone: (q) => { done = true; resolve(q); } });
+                const sh = keyboardSheet({ title: title, hint: title, action: action || translate('Search'), chips: chips, locked: locked,
+                    lockedText: translate('Typing works only while parked'), onDone: (q) => { done = true; resolve(q); } });
                 sh.onClose = () => { if (!done) resolve(null); };
                 if (!ctx.sheet(sh)) throw new Error('the keyboard needs the GPU renderer (mgu-render)');
             });
         }
         function typeSearch(fromPage) {
-            if (noVideo()) {
+            // iDrive 8: the keyboard opens while driving too, its keys locked, the recent searches as chips
+            if (noVideo() && !ID8) {
                 if (fromPage) flash(translate('Typing works only while parked'));
                 else ui.text('MAIN_INFO', translate('Typing works only while parked'), 0, 'Text', { literal: true });
                 return Promise.resolve();
             }
-            return askText(translate('Search videos'))
+            return askText(translate('Search videos'), translate('Search'), () => page.list(), noVideo)
                 .then((t) => { if (!search(t) && fromPage) ui.open('VIEW'); })
                 .catch((e) => {
                     const why = translate('The keyboard did not open: ') + (e.message || e);
@@ -1238,10 +1242,13 @@ mgu.run({
             }
             if (f) cv.strokeRoundRect(x - 5, y - 5, TW + 10, TH + 10, 17, 4, C.focus);
             else if (cur) cv.strokeRoundRect(x - 3, y - 3, TW + 6, TH + 6, 16, 3, C.red);
-            cv.text(fit(cv, String(r.title || r.id), 21, TW, LITB), x + 2, y + TH + 32, 21, f ? '#ffffff' : C.text, LITB);
+            // the title in up to two lines (cut in the second), the rating and year (or Last:) under it
+            const tl = wrap(cv, String(r.title || r.id), TW, 21, LITB);
+            tl.forEach((l, k) => cv.text(l, x + 2, y + TH + 32 + k * 26, 21, f ? '#ffffff' : C.text, LITB));
+            const my = y + TH + 60 + (tl.length - 1) * 26;
             const sub = Array.isArray(r.meta) && r.meta.some((m) => /^Last: /.test(m)) ? null : r;
-            if (sub) metaLine(cv, r, x + 2, y + TH + 60, TW - 4);
-            else cv.text(fit(cv, String(r.meta[0]).replace(/^Last: /, translate('Last: ')), 18, TW, LIT), x + 2, y + TH + 60, 18, C.dim, LIT);
+            if (sub) metaLine(cv, r, x + 2, my, TW - 4);
+            else cv.text(fit(cv, String(r.meta[0]).replace(/^Last: /, translate('Last: ')), 18, TW, LIT), x + 2, my, 18, C.dim, LIT);
         }
         // a download's state, as its tile and the player's button say it
         const dlText = (r) => (r.error === 'not enough space' ? translate('Not enough space') : r.error ? translate('Download failed')

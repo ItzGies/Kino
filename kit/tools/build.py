@@ -728,7 +728,7 @@ def build(app_id, language='en', hmi='ID7'):
             body = file.read()
         with open(entry, 'wb') as file:
             file.write(comment.encode('utf-8') + body)
-    rt_spec = {k: spec.get(k) for k in ('id', 'title', 'version', 'screens', 'popups', 'settings', 'config', 'startWidget')}
+    rt_spec = {k: spec.get(k) for k in ('id', 'title', 'version', 'screens', 'popups', 'settings', 'config', 'startWidget', 'theme')}
     rt_spec['stateIds'] = state_ids
     if hmi == 'ID8':
         rt_spec['hmi'] = 'ID8'          # the kit's iDrive 8 profile (display.js, mgu.js)
