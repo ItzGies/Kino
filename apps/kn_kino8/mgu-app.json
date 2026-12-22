@@ -1,0 +1,14 @@
+{
+  "schema": 1,
+  "id": "kn_kino8",
+  "version": "0.5.3",
+  "tree": "package",
+  "modules": [
+    "src/boot.js"
+  ],
+  "sdk": [
+    "oap-sdk/src/core/OnlineApp.js",
+    "oap-sdk/src/logging/logging",
+    "oap-sdk/src/someip/someipBuilders"
+  ]
+}

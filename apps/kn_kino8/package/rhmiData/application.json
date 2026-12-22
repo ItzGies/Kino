@@ -1,0 +1,50 @@
+{
+  "schemaVersion": "1.3.0",
+  "application": {
+    "uuid": "ec5ff086-9fc9-5888-86ab-52b668b35cd0",
+    "type": "OnlineApp",
+    "name": "kn_kino8",
+    "vendor": "custom",
+    "version": "0.5.3",
+    "defaultLanguage": "en_GB",
+    "stringBundleUuid": "7ab3be30-3f17-5563-949b-3b979bbf0adf",
+    "resourceBundleUuid": "eba20678-95de-5425-9792-83e0b3e3b0af",
+    "entryPoints": [
+      {
+        "uuid": "1d3dd889-a487-51a3-a943-55b528869bc7",
+        "textId": "SID_KN_KINO8_TITLE",
+        "icon": "kn_kino8_icon.png",
+        "insertionStateId": 3000,
+        "insertionFocusId": 0,
+        "insertionMode": 0,
+        "insertionOrder": 0,
+        "insertionPriority": 0,
+        "appearance": "DEFAULT",
+        "isGroupHeader": false,
+        "insertionGroup": 0,
+        "availability": "ENABLED"
+      }
+    ],
+    "uiDescriptions": [
+      {
+        "applicationFilePath": "./uiDescriptions/ID8/application.xml",
+        "uiDescriptionFilePath": "./uiDescriptions/ID8/uiDescription.json",
+        "hmi": [
+          "ID8"
+        ]
+      }
+    ],
+    "variantGroups": [
+      {
+        "stringsPath": "./variantGroups/Common/texts",
+        "resourcesPath": "./variantGroups/Common/images",
+        "hmi": [
+          "ID8"
+        ],
+        "brands": [
+          "BMW"
+        ]
+      }
+    ]
+  }
+}

@@ -6,8 +6,12 @@
 // ytd.js loads this module instead of audio7.js on a head unit with MainApp-21 (/usr/lib/oap-mainapp21).
 //
 // What differs from iDrive 7, for the daemon:
-// - Nothing is asked of the car until the head unit has been up settleS seconds (150): BeeMTube2 0.4.6 found a car's
-//   Store apps missing at some starts otherwise. init() waits for that; a play meanwhile is told how long is left.
+// - Nothing is asked of the car while the head unit starts: BeeMTube2 0.4.6 found a car's Store apps missing at some
+//   starts when its service asked the car's SOME/IP in the same seconds as the app manager and the Store's start step
+//   (not proven the cause; it kept away 150 s). Kino keeps away until its app has connected (hello: the app manager
+//   has started, registered the apps and launched ours, so that window is over) and the unit has been up appFloorS
+//   (30 s), else settleS (150 s) as BeeMTube2. On a G-series iDrive 8 (22 Dec 2026) the app manager started at 12.8 s,
+//   the HMI was up at about 16 s and the Store's app drew at about 37 s. init() waits; a play is told how long is left.
 // - init() is BeeMTube2's start(), which also drops a connection an earlier run left: dropLeftovers() has nothing to
 //   do after it.
 // - No head-up display list (mp null): a createPlaylist on the player while it plays stops the sound, and on iDrive 8
@@ -29,7 +33,9 @@ function Audio(opts, handlers) {
     Object.assign(o, opts.audio8 || {});
     if (opts.uptimeFile) o.uptimeFile = opts.uptimeFile;
     if (opts.settleS !== undefined) o.settleS = opts.settleS;
+    if (opts.appFloorS !== undefined) o.appFloorS = opts.appFloorS;
     this.opts = o;
+    this.appAt = null;          // when the app first connected (appSeen): the start's wait ends at appFloorS then
     const h = handlers || {};
     this.a = new inner.Audio(o, {
         time: (v) => { if (h.time) h.time(v); },
@@ -58,13 +64,22 @@ Object.defineProperty(Audio.prototype, 'diag', {
         return out;
     }
 });
-/* Seconds before the car may be asked (the head unit up settleS); 0 once it may. */
+/* The app connected (the daemon's hello): the head unit's start is over as far as the app manager goes. */
+Audio.prototype.appSeen = function () {
+    if (this.appAt) return;
+    this.appAt = Date.now();
+    const left = this.settleLeft();
+    this.opts.log('the app is up: the car\'s audio may be asked for ' + (left > 0 ? 'in ' + Math.ceil(left) + ' s' : 'now'));
+};
+/* Seconds before the car may be asked: with the app up, until the unit has been up appFloorS; else settleS. 0 once
+ * it may. */
 Audio.prototype.settleLeft = function () {
     const want = this.opts.settleS || 0;
     if (!want) return 0;
     let up = Infinity;
     try { up = parseFloat(fs.readFileSync(this.opts.uptimeFile, 'utf8')); } catch (e) { /* unknown: no wait */ }
-    return Math.max(0, want - up);
+    const floor = this.opts.appFloorS === undefined ? 30 : this.opts.appFloorS;
+    return Math.max(0, (this.appAt ? Math.min(want, floor) : want) - up);
 };
 Audio.prototype.init = async function () {
     if (this.started) return;
