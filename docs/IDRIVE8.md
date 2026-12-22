@@ -46,10 +46,10 @@ A G-series iDrive 8 (firmware `22w38`), from the Store's Save logs, before kn-ch
     CS_CONNECTING -> CS_CONNECTED; `currentAudioFocus` HAS_FOCUS; `createPlaylist` with one item (`FILE_SIZE`,
     `ITEM_ID`, `FILE_NAME` = the m4a's path; pos 1) -> OK, list 1/1; `startedPosition(1, 0)` -> PLAYS;
     `currentItemTime {elapsed, total}` in ms after that.
-  - **The head's switch** (`audio.head.m4a` -> `audio.m4a`, 3 s in) works, but once the player answered OK to a
-    new playlist **and left its list empty** (list 0/0, started anyway; its time stayed at the old item). A second
-    `createPlaylist` of the same file then played (list 1/1). Kino rolls every few minutes, so each roll must check
-    for list 1/1 and make the playlist again when it is empty.
+  - **The head's switch** (`audio.head.m4a` -> `audio.m4a`, 3 s in) works. Once the player answered OK to a
+    playlist and left its list empty (list 0/0) yet said PLAYS; the next playlist, the whole file 0.4 s later, was
+    listed 1/1. BeeMTube2 goes on when the player says it plays. Kino's `audio8` also asks a roll once more when the
+    player does not take it.
   - **The file has to be readable by BMW's media programs:** they run as other users (`mediaengine` 4103,
     `mediaapp` 4100, group 4150). Every folder on the way must let others in (BeeMTube2: cache 0711, the video's
     folder 0711) and the file must be 0644. Kino's service already makes `/var/opt/kn-kino-d/cache` 0711; the
@@ -83,10 +83,11 @@ A G-series iDrive 8 (firmware `22w38`), from the Store's Save logs, before kn-ch
    `canvas`, `sheet`, `renderd`, `mgu` and `display` differ from BeeMTube2's: a merge, not a copy.
 3. **The app at 2880 x 764:** the rail, poster rows, the featured backdrop, the player, the podcast view, search with
    the keyboard. Previewed with `preview_kino.js` for ID8; `test_kino_ui.js` for both.
-4. **The iDrive 8 sound:** `audio8/` behind the same interface as `audio7.js` (see its header), starting with the
-   way above (TempMedia, file path, ms) and BeeMTube2's others behind "No sound?". BeeMTube2's
-   `docs/upstream-port.md` names the hooks to fit into the daemon's flow: resume in place (`audio.holds()`), the
-   head file's switch, "No sound?" (`nosound`), `diag`, `soundreset`, the state's `snd`. Then the rolls (below).
+4. **Done (kn-kino-d 0.1.10, branch `idrive8-sound`): the iDrive 8 sound:** `audio8/` (BeeMTube2's `Audio`, `sound.js`,
+   `sdkread.js` behind audio7.js's interface), loaded on MainApp-21 only; the known way first, the 150 s wait at
+   start, Kino's names (`kn_kino…`, `Kino`, logging id `KNB8` for the item id's B8). Tested end to end on a stand-in
+   iDrive 8 (`KINO_CAR=8 node test/test_kino.js`), which found two races in the switch to the whole audio (fixed for
+   both cars). Left: BeeMTube2's ALSA player (off), and the car itself.
 5. **Packaging and CI:** `mguHmi` on the service and kn-ffmpeg, jap-node22 for iDrive 8, the `kn_kino8` entry, the
    shared tests run against a fake iDrive 7 MediaPlayer and a fake iDrive 8 dynamic player.
 6. **On an iDrive 8 car:** DESIGN.md §6, then the roll switches and the processor while playing.

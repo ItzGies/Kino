@@ -145,3 +145,24 @@ First version, forked from RideTube (app 0.7.4, jap-ridetube-d 0.5.15; its histo
 - iDrive 7: the package differs only in the kit's JavaScript (the screens, texts, pictures and manifest are as in
   0.5.1); `test_kino_ui.js` passes as before. To confirm on the car: it opens, draws, scrolls and plays as 0.5.1.
 - Other car: this is the iDrive 8 work itself; the layout for its 2880 x 764 screen is step 3.
+
+## kn-kino-d 0.1.10: the iDrive 8 sound (step 4 of docs/IDRIVE8.md); two races in the switch to the whole audio
+
+- `audio8/`: BeeMTube2's iDrive 8 sound (Waliworld, GPL-3.0-or-later: jap-ridetube-d 8.0.0's `Audio` and its helpers,
+  `sound.js`, `sdkread.js`) behind the daemon's interface (`audio8/index.js`), loaded only on a head unit with
+  MainApp-21 (`/usr/lib/oap-mainapp21`; `MGU_KN_AUDIO=7|8` for the tests). A play first asks the way the G-series
+  iDrive 8 kept (DynamicMediaPlayerTempMedia, BMW's item with the file's path, started by position, ms); the others
+  stay behind "No sound?". Nothing is asked of the car until it has been up 150 s (BeeMTube2: a car's Store apps went
+  missing otherwise). No head-up list on iDrive 8. A roll the player does not take is asked once more; a roll with no
+  live connection (after a seek) is a play of its own. BeeMTube2's ALSA player is left off (not built; no car needs it).
+- Kino's names in `sound.js` (two settings, their defaults BeeMTube2's): the car finds our app as `kn_kino…` and is
+  given the name `Kino` with the audio focus. The iDrive 8 app's logging id is `KNB8`: it gives the playlist item's
+  id the byte B8, as BeeMTube2's `RTB8` does on the car that played (and stays out of BMW's own `O`+hex ids).
+- Both cars: the whole `audio.m4a` coming while a roll switched, or while the file restarted on a new connection (a
+  roll after a seek), was noted and never switched to (the player ran past its roll and waited), or started a
+  second switch on top of the restart. It now switches once the roll or the restart is done. Found on the iDrive 8
+  stand-in, where a roll takes a moment; possible on a slow iDrive 7.
+- Tests: `test_kino.js` with `KINO_CAR=8` (the whole end to end on a stand-in iDrive 8 set up as that car: rolls,
+  the seek far ahead, sound language, the end) and BeeMTube2's `test/id8/test_sound.js` (35) and `test_sdkread.js`
+  on `audio8/`: all pass, in CI too. iDrive 7 as before.
+- Other car: iDrive 7 gets the race fixes (confirm a film plays to its end and a seek far ahead plays on).
