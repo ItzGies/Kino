@@ -1,7 +1,7 @@
 {
  "id": "kn_kino8",
  "title": "Kino",
- "version": "0.5.3",
+ "version": "0.5.4",
  "screens": [
   {
    "name": "VIEW",
@@ -227,6 +227,7 @@
  ],
  "config": null,
  "startWidget": null,
+ "theme": "kino",
  "stateIds": {
   "VIEW": 3000
  },

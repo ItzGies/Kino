@@ -228,6 +228,8 @@ class Model {
             if (t && (t !== this.id || !this.title)) this.title = t;
             if (this.state !== 'error') this.error = null;
             if (this.state !== 'preparing') this.retry = 0;
+            // playing but waiting for the stream (the daemon's buffering: the picture holds until it has more)
+            this.buffering = this.state === 'playing' && !!m.buffering;
             if (this.state === 'idle' || (was !== 'preparing' && this.state === 'preparing')) { this.elapsed = 0; this.total = 0; }
             // a fresh ytdec starts with video on: tell it again where we are
             if (this.state === 'playing' && was !== 'playing' && was !== 'paused') { this.videoOn = null; this._video(); }

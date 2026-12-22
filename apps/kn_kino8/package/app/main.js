@@ -91,7 +91,7 @@ let TOPB = 38;                                           // the top bar's top (t
 let WIDE = { tw: 344, th: 194, p: 372 };                 // 16:9 tiles (episodes); posters are 184 x 276
 // (Kino) the tile size of a shelf: tall posters (movies, series) or wide pictures (episodes, Search's own tiles)
 function geom(poster) {
-    if (poster) { TW = 184; TH = 276; PITCH = 206; TILE_H = TH + 78; } else { TW = WIDE.tw; TH = WIDE.th; PITCH = WIDE.p; TILE_H = TH + 98; }
+    if (poster) { TW = 184; TH = 276; PITCH = 206; TILE_H = TH + 104; }   // (a title in up to two lines, its line under it) else { TW = WIDE.tw; TH = WIDE.th; PITCH = WIDE.p; TILE_H = TH + 98; }
     // the tiles that fit whole, the next one peeking: 7 posters or 4 pictures on iDrive 7's page, 10 or 5 on iDrive 8's
     PER_ROW = Math.floor((W - TILE_X - TW) / PITCH) + 1;
 }
@@ -248,22 +248,26 @@ mgu.run({
         // (an error or why not in its info line), or the Search page (left without a search: back on the page)
         // text from the driver: the HMI's speller (iDrive 7), or on iDrive 8 the kit's on-screen keyboard (the HMI has no
         // speller for apps there). Resolves with the text, or null when closed without OK.
-        function askText(title, action) {
+        // chips: ready answers under the field (recent searches; a press runs one); locked: typing not allowed now
+        // (driving): the keys grey, the chips still work.
+        function askText(title, action, chips, locked) {
             if (!ID8) return spell(ctx.app, title);
             return new Promise((resolve) => {
                 let done = false;
-                const sh = keyboardSheet({ title: title, hint: title, action: action || translate('Search'), onDone: (q) => { done = true; resolve(q); } });
+                const sh = keyboardSheet({ title: title, hint: title, action: action || translate('Search'), chips: chips, locked: locked,
+                    lockedText: translate('Typing works only while parked'), onDone: (q) => { done = true; resolve(q); } });
                 sh.onClose = () => { if (!done) resolve(null); };
                 if (!ctx.sheet(sh)) throw new Error('the keyboard needs the GPU renderer (mgu-render)');
             });
         }
         function typeSearch(fromPage) {
-            if (noVideo()) {
+            // iDrive 8: the keyboard opens while driving too, its keys locked, the recent searches as chips
+            if (noVideo() && !ID8) {
                 if (fromPage) flash(translate('Typing works only while parked'));
                 else ui.text('MAIN_INFO', translate('Typing works only while parked'), 0, 'Text', { literal: true });
                 return Promise.resolve();
             }
-            return askText(translate('Search videos'))
+            return askText(translate('Search videos'), translate('Search'), () => page.list(), noVideo)
                 .then((t) => { if (!search(t) && fromPage) ui.open('VIEW'); })
                 .catch((e) => {
                     const why = translate('The keyboard did not open: ') + (e.message || e);
@@ -445,8 +449,8 @@ mgu.run({
         // an X: the Close control's glyph
         const xGlyph = (cv, x, y, r, c) => { cv.line(x - r, y - r, x + r, y + r, 6, c); cv.line(x - r, y + r, x + r, y - r, 6, c); };
         // Kino: Next episode during the credits. An episode (its title says S1 E2) offers the next one from where the
-        // credits start: a chapter named so (credits, end, outro) past the middle, else the last 12 % (3 min at most) of an
-        // episode of 10 min or more. The next one: what the service lists after it (the series' order), else the list it
+        // credits start: a chapter named so (credits, end, outro) past the middle, else the last 4 % of an episode of
+        // 10 min or more, 45 s to 90 s (a sitcom's credits are short: 12 %, up to 3 min, came 2.5 min early there). The next one: what the service lists after it (the series' order), else the list it
         // came from. A press plays it at once.
         const EP_RE = /\bS\d+ ?E\d+\b/;
         function creditsNext() {
@@ -455,7 +459,7 @@ mgu.run({
             if (!EP_RE.test(String(model.title || '')) && !EP_RE.test(String((it && it.title) || ''))) return null;
             const ex = model.extras && model.extras.id === model.id ? model.extras : null;
             const cred = ex && ex.chapters.find((c) => c[0] > model.total / 2 && /credit|end|outro|generique|abspann|aftiteling/i.test(String(c[1] || '')));
-            const from = cred ? cred[0] : model.total - Math.min(180000, model.total * 0.12);
+            const from = cred ? cred[0] : model.total - Math.max(45000, Math.min(90000, model.total * 0.04));
             if (model.elapsed < from) return null;
             const r = relatedNext();
             return r || (r === null && queue[0] && EP_RE.test(String(queue[0].title || '')) ? queue[0] : null);
@@ -483,8 +487,12 @@ mgu.run({
         }
         // from render: ended with a next one -> 5 s to see what comes, then it plays (back to the list cancels)
         // the list done: the first related video instead (watch-next)
+        // (Kino: only after an episode, and only an episode next - a film just ends: another film started by itself
+        // from the related list was not wanted)
+        const epNow = () => { const it = model.item(model.id); return EP_RE.test(String(model.title || '')) || EP_RE.test(String((it && it.title) || '')); };
         function autoNext() {
-            const up = model.state === 'ended' && mode === 'player' ? queue[0] || relatedNext() : null;
+            let up = model.state === 'ended' && mode === 'player' && epNow() ? queue[0] || relatedNext() : null;
+            if (up && !EP_RE.test(String(up.title || ''))) up = null;
             if (!up) { nextAt = 0; return null; }
             if (!nextAt) { nextAt = Date.now() + 5000; wake(); }
             if (Date.now() < nextAt) return up;
@@ -924,6 +932,18 @@ mgu.run({
             if (on !== videoShown) { videoShown = on; dirty = true; }
         }
         setInterval(() => { try { sync(); } catch (e) { log.error('sync', e); } }, 250);
+        setInterval(() => { if (buffering() && mode === 'player') dirty = true; }, 80);   // (the spinner turns)
+        // the featured title turns (Movies, Series) while the page is at its top and the hero is not the one picked
+        const HERO_TURN_MS = 8000;
+        const heroAt = {};
+        let heroT = Date.now();
+        setInterval(() => {
+            if ((mode !== 'home' && mode !== 'subs') || !ui.isVisible('VIEW')) { heroT = Date.now(); return; }
+            const onHero = typeof focusKey === 'string' && focusKey.indexOf(mode[0] + ':0:') === 0;
+            if (onHero || vs(mode).sy > 40) { heroT = Date.now(); return; }
+            if (Date.now() - heroT < HERO_TURN_MS) return;
+            heroT = Date.now(); heroAt[mode] = (heroAt[mode] || 0) + 1; dirty = true;
+        }, 1000);
         ui.onVisible((name, v) => { if (name === 'VIEW') { sync(); dirty = true; } });
         if (ui.onFocus) ui.onFocus(() => sync());
         if (ctx.onLayout) ctx.onLayout(() => { dirty = true; });
@@ -1009,6 +1029,11 @@ mgu.run({
         const tri = (cv, cx, cy, s, c) => cv.quad([[cx - s * 0.38, cy - s / 2], [cx + s * 0.5, cy], [cx - s * 0.38, cy + s / 2], [cx - s * 0.38, cy - s / 2]], c);
         // Try again: a circle arrow (cv.arc's ring, its head at the top)
         const retryGlyph = (cv, cx, cy, r, c) => { cv.arc(cx, cy, r - 5, r, 40, 340, c); cv.quad([[cx - 4, cy - r - 9], [cx + 10, cy - r + 2], [cx - 4, cy - r + 12], [cx - 4, cy - r - 9]], c); };
+        // waiting for the stream: a coral arc going round (the angle from the clock; redrawn while it shows)
+        const spinner = (cv, cx, cy, r, w) => { const a = (Date.now() / 2.2) % 360; cv.arc(cx, cy, r - w, r, a, a + 110, C.red, { round: true }); };
+        const buffering = () => model.state === 'playing' && !!model.buffering;
+        // watched to the end: a teal disc with a check, in a tile's top right corner
+        const watchedTick = (cv, cx, cy) => { cv.circle(cx, cy, 15, C.cyan); cv.polyline([[cx - 7, cy], [cx - 2, cy + 6], [cx + 8, cy - 6]], 4, C.bg); };
         // Kino's mark: a cyan screen outline with the pink play mark in it
         // Kino's mark, w wide: a stem and a rounded diamond outline that read as a K, a play mark inside the diamond (a nod
         // to Stremio's diamond, not its logo). apps/kn_kino/icon.svg is the same drawing (256 box: x 44..223, y 52..204)
@@ -1161,7 +1186,12 @@ mgu.run({
                 const d = clock(r.duration_s * 1000), dw = cv.textWidth(d, 18, LITB) + 18;
                 cv.roundRect(x + TW - 10 - dw, y + TH - 38, dw, 28, 14, '#0b0f17cc');
                 cv.text(d, x + TW - 10 - dw / 2, y + TH - 18, 18, '#ffffff', { literal: true, font: 'bold', align: 'center' });
+            } else if (p && !p.done && p.total > p.ms) {   // part watched: what is left, where the length was
+                const d = message('{minutes} min left', { minutes: Math.max(1, Math.ceil((p.total - p.ms) / 60000)) }), dw = cv.textWidth(d, 18, LITB) + 18;
+                cv.roundRect(x + TW - 10 - dw, y + TH - 46, dw, 28, 14, '#0b0f17cc');
+                cv.text(d, x + TW - 10 - dw / 2, y + TH - 26, 18, '#ffffff', { literal: true, font: 'bold', align: 'center' });
             }
+            if (p && p.done) watchedTick(cv, x + TW - 24, y + 24);
             if (r.pl) {   // a series: its badge
                 const t = translate('Series'), sw = cv.textWidth(t, 16, LITB) + 22;
                 cv.roundRect(x + 10, y + 10, sw, 26, 13, '#0b0f17cc');
@@ -1236,12 +1266,16 @@ mgu.run({
                 cv.roundRect(x + 8, y + 8, pw, 24, 12, C.red);
                 cv.text(t, x + 18, y + 26, 14, '#ffffff', { literal: true, font: 'bold', spacing: 1 });
             }
+            if (ps && ps.done && !cur) watchedTick(cv, x + TW - 22, y + 22);
             if (f) cv.strokeRoundRect(x - 5, y - 5, TW + 10, TH + 10, 17, 4, C.focus);
             else if (cur) cv.strokeRoundRect(x - 3, y - 3, TW + 6, TH + 6, 16, 3, C.red);
-            cv.text(fit(cv, String(r.title || r.id), 21, TW, LITB), x + 2, y + TH + 32, 21, f ? '#ffffff' : C.text, LITB);
+            // the title in up to two lines (cut in the second), the rating and year (or Last:) under it
+            const tl = wrap(cv, String(r.title || r.id), TW, 21, LITB);
+            tl.forEach((l, k) => cv.text(l, x + 2, y + TH + 32 + k * 26, 21, f ? '#ffffff' : C.text, LITB));
+            const my = y + TH + 60 + (tl.length - 1) * 26;
             const sub = Array.isArray(r.meta) && r.meta.some((m) => /^Last: /.test(m)) ? null : r;
-            if (sub) metaLine(cv, r, x + 2, y + TH + 60, TW - 4);
-            else cv.text(fit(cv, String(r.meta[0]).replace(/^Last: /, translate('Last: ')), 18, TW, LIT), x + 2, y + TH + 60, 18, C.dim, LIT);
+            if (sub) metaLine(cv, r, x + 2, my, TW - 4);
+            else cv.text(fit(cv, String(r.meta[0]).replace(/^Last: /, translate('Last: ')), 18, TW, LIT), x + 2, my, 18, C.dim, LIT);
         }
         // a download's state, as its tile and the player's button say it
         const dlText = (r) => (r.error === 'not enough space' ? translate('Not enough space') : r.error ? translate('Download failed')
@@ -1505,6 +1539,25 @@ mgu.run({
             WIDE = RX ? { tw: 336, th: 189, p: 362 } : { tw: 344, th: 194, p: 372 };
             geom(false);
         }
+        // a page on its way (Movies, Series): grey shapes where the featured title and a shelf of posters will be,
+        // so nothing jumps when they come
+        function drawSkeleton(cv) {
+            const g = C.ph, x = X0 + 6, y = TOP + 10;
+            cv.roundRect(x, y + 34, 170, 18, 9, g);
+            cv.roundRect(x, y + 74, 560, 48, 14, g);
+            cv.roundRect(x, y + 140, 300, 22, 11, g);
+            cv.roundRect(x, y + HERO_H - 92, 200, 64, 32, g);
+            geom(true);
+            const sy = y + HERO_H + SHELF_GAP;
+            cv.roundRect(X0, sy + 10, 6, 30, 3, g); cv.roundRect(X0 + 20, sy + 14, 240, 24, 12, g);
+            for (let i = 0; i <= PER_ROW; i++) {
+                const tx = X0 + i * PITCH, ty = sy + HEAD_H;
+                if (tx > W) break;
+                cv.roundRect(tx, ty, TW, TH, 14, g);
+                cv.roundRect(tx + 2, ty + TH + 16, TW * 0.8, 18, 9, g);
+                cv.roundRect(tx + 2, ty + TH + 46, TW * 0.55, 14, 7, g);
+            }
+        }
         function say(cv, msg, sub) {
             if (browsing()) logo(cv, MID, 200, 76);
             cv.text(fit(cv, msg, 34, 1360, LIT), browsing() ? MID : W / 2, 290, 34, '#ffffff', { literal: true, align: 'center' });
@@ -1555,13 +1608,18 @@ mgu.run({
             if (a !== 'signed_in') return drawSignIn(cv);
             if (off.length && f && !f.items.length && f.error) return drawPage(cv, off);   // no internet: what is on the car
             const chans = which === 'subs' && model.chans && model.chans.items.length;   // the channels show without the videos
+            if ((!f || !f.items.length) && !chans && (which === 'home' || which === 'subs') && (!f || f.loading)) return drawSkeleton(cv);
             if ((!f || !f.items.length) && !chans) {
                 return say(cv, !f || f.loading ? message('Loading {name}...', { name: translate(NAMES[which]) }) : f.error === 'feed offline' ? translate('The addons are not reachable - check the car\'s internet connection')
                     : f.error ? translate(NAMES[which]) + ': ' + whole(f.error) : which === 'wl' ? translate('Nothing played yet') : translate('Nothing here yet'), which === 'wl' && f && !f.loading && !f.error ? translate('What you play shows here') : null);
             }
             let secs;
             const first = f.shelves && f.shelves[0] && f.shelves[0].items.length ? f.shelves[0] : null;
-            const hero = first ? [{ hero: true, title: translate(which === 'home' ? 'Featured movie' : 'Featured series'), items: [first.items[0]] }] : [];
+            // the featured title turns through the shelf's first five every HERO_TURN_MS (heroTurn), the next one's picture asked ahead
+            const pool = first ? shown(first.items.slice(0, 5)) : [];
+            const hi = pool.length ? (heroAt[which] || 0) % pool.length : 0;
+            if (pool.length > 1) model.wantThumb(pool[(hi + 1) % pool.length].id);
+            const hero = pool.length ? [{ hero: true, title: translate(which === 'home' ? 'Featured movie' : 'Featured series'), items: [pool[hi]] }] : [];
             if (which === 'home') {
                 const wl = model.feeds.wl;
                 void wl;   // (Kino: Continue watching shows what is in progress; Library has the rest)
@@ -1714,6 +1772,7 @@ mgu.run({
             const bot = BOX.y + BOX.h;
             // (the subtitle above the progress bar's scrim when it shows)
             if (videoShown) { const vr = vbox(BOX.x, BOX.y, BOX.w, BOX.h); cv.video(VID, ...vr, 0); drawSubs(cv, ...vr, model.total > 0 && model.active() && model.state !== 'preparing' ? bot - 120 : 0); }
+            if (buffering()) { const bx = BOX.x + BOX.w / 2, byy = BOX.y + BOX.h / 2; cv.circle(bx, byy, 46, '#00000099'); spinner(cv, bx, byy, 34, 7); }
             const cx = BOX.x + BOX.w / 2, cy = BOX.y + BOX.h / 2 - 10;
             // the title and channel over a scrim at the top
             if (model.title) {
@@ -1891,6 +1950,7 @@ mgu.run({
             }
             if (!overlay() && !pod) {
                 cv.xf(s, 0, 0);
+                if (buffering()) { cv.circle(SW / 2, SH / 2 - 6, 46, '#00000099'); spinner(cv, SW / 2, SH / 2 - 6, 34, 7); }
                 nextPill(cv, SW, SH, tg, (fn) => () => { fn(); wake(); }, false);
                 cv.xf(); ovKeys().filter((k) => k !== 'ov:next').forEach((k) => tg(0, 0, SW, SH, wake, k, 0, k === 'ov:bar' ? turnSeek : undefined));
                 picArea.ctls = [];                         // (hidden: those keys only wake it, no control under a tap)
@@ -2005,6 +2065,7 @@ mgu.run({
                     if (model.state === 'paused') tri(cv, cx + 5, cy, 46, c);
                     else { cv.roundRect(cx - 17, cy - 22, 12, 44, 3, c); cv.roundRect(cx + 5, cy - 22, 12, 44, 3, c); }
                 });
+                if (!menuOpen('a') && buffering()) { cv.arc(cx, cy, 64, 70, 0, 360, '#ffffff22'); spinner(cv, cx, cy, 70, 6); }
                 if (!menuOpen()) skip('ov:ff', cx + (pane ? 180 : 210), 1);   // (under an open list)
                 // right: Quality (a press opens the list of what this title's streams offer; a pick starts the video again
                 // there, at the same second) and zoom (fill crops)
@@ -2366,12 +2427,14 @@ mgu.run({
             paneMemo = { k: key, lines: out, anchor };
             return out;
         }
-        // the HMI's home and back arrow column: its taps stay the HMI's, but no black hole over the video;
-        // the same two icons where the HMI has them (screen px), on the scrim
+        // the HMI's home and back arrow column (iDrive 7): its taps stay the HMI's, but no black hole over the video;
+        // icons where the HMI has them (screen px), on the scrim: Kino's mark at the home button (a tap there goes to
+        // the car's home screen, as ever), the back arrow. iDrive 8 has no such column: nothing drawn.
         function hmiIcons(cv) {
+            if (ID8 || !HMI.left) return;
             cv.xf(1, 0, 0);
             cv.circle(44, 42, 30, '#00000099');
-            RAIL[1][2](cv, 44, 44, '#ffffff', '#1a1a1a');
+            logo(cv, 44, 42, 34);
             cv.circle(52, 398, 30, '#00000099');
             cv.polyline([[60, 384], [46, 398], [60, 412]], 5, '#ffffff');
             cv.xf();
