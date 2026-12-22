@@ -10,7 +10,10 @@ const net = require('net');
 const cp = require('child_process');
 
 const ROOT = path.join(__dirname, '..', '..');
-const APP = path.join(ROOT, 'dist', 'kn_kino');
+// KINO_HMI=ID8: the iDrive 8 build (python3 kit/tools/build.py --hmi ID8 kn_kino -> dist/kn_kino8) on a renderer as
+// an iDrive 8 has it: 2880 x 960, touch routed, IterioDev's dialect (as BeeMTube2's test_ridetube8.js stages it)
+const ID8 = process.env.KINO_HMI === 'ID8';
+const APP = path.join(ROOT, 'dist', ID8 ? 'kn_kino8' : 'kn_kino');
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 // one raw frame from ffmpeg (some lavfi sources end with status 255 after the frame: the bytes are what counts)
 const raw = (args, n) => { let b; try { b = cp.execFileSync('ffmpeg', args, { maxBuffer: 64 << 20 }); } catch (e) { b = e.stdout || Buffer.alloc(0); } if (b.length < n) throw new Error('ffmpeg gave ' + b.length + ' bytes'); return b.slice(0, n); };
@@ -91,6 +94,7 @@ async function stage() {
     hu.ctx.focus = (k) => disp.focusPage(k);
     hu.ctx.hmiLanguage = () => 'en_GB';
     hu.start();
+    if (ID8 && disp.gpu) { disp.gpu.screen = { w: 2880, h: 960 }; disp.gpu.iterio = true; }
     await hu.ui.open('VIEW');
     // as on the car with mgu-render routing touch: the kit runs the whole screen (no HMI bar)
     if (disp.gpu) { disp.gpu.touch = true; disp._place(); }
@@ -106,6 +110,14 @@ async function stage() {
         return c;
     };
     const tap = (key) => { const t = (disp.pageTargets || []).find((x) => x.key === key); if (!t) throw new Error('no target ' + key + ': ' + (disp.pageTargets || []).map((x) => x.key).slice(0, 30).join(' ')); t.run(); };
-    return { hu, disp, d, send, frame, tap, shot, keys: () => (disp.pageTargets || []).map((x) => x.key), speed: (v) => { speed = v; }, id, MOVIES, SHOWS, sleep };
+    // the whole screen as the car shows it (iDrive 8: the HMI's strip above, its climate bar below): kit/tools/surface.js
+    const screenShot = (name) => {
+        const { surfaceCanvas } = require('./surface');
+        const words = disp.sheet && disp.sheetRec ? disp.sheetRec.words() : hu.lastCv.words();   // (a sheet's recording is drawn whole)
+        const c = surfaceCanvas(words, disp.place, disp.gpu.screen, hu.kitDir);
+        if (name) { fs.writeFileSync(name, c.png()); console.log(name, c.w + 'x' + c.h); }
+        return c;
+    };
+    return { hu, disp, d, send, frame, tap, shot, screenShot, ID8, keys: () => (disp.pageTargets || []).map((x) => x.key), speed: (v) => { speed = v; }, id, MOVIES, SHOWS, sleep };
 }
 module.exports = { stage };

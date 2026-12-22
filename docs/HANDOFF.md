@@ -80,3 +80,13 @@ Goal: an improvement made for one car also reaches the other.
   `kit/tools/test_kino_ui.js`, `native/kn-kino-d/test/test_kino.js` and `test_kinofetch.py` before pushing.
 - Version bumps: the app in `apps/kn_kino/app.json`; the service in `native/kn-kino-d/component.json` and `VERSION` in
   `ytd.js`, and `mgu-repo.json`'s minimum when the app needs the new service.
+
+## Open: stutter on the iDrive 7 car (22 Dec 2026)
+
+Since app 0.5.1+ / service 0.1.8+ (the picture helper kept running, then the iDrive 8 steps) the owner sees more
+stutter while playing, with **no loading sign** (so not the stream). First suspect: `thumb.js --serve`, kept running
+and fetching several pictures at once, taking the CPU from ytdec. To read when SSH is back (read-only):
+
+    cd /var/opt/kn-kino-d/log; f=$(ls -t | head -1); grep -hE "buffering|restream|catch-up|roll at|head -> full|thumb|stall|fault" "$f" | tail -60
+
+and `top -b -n 1 | head -20` while it stutters. If it is the helper: hold it (no picture work) while a film plays.

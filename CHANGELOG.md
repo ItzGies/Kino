@@ -166,3 +166,18 @@ First version, forked from RideTube (app 0.7.4, jap-ridetube-d 0.5.15; its histo
   the seek far ahead, sound language, the end) and BeeMTube2's `test/id8/test_sound.js` (35) and `test_sdkread.js`
   on `audio8/`: all pass, in CI too. iDrive 7 as before.
 - Other car: iDrive 7 gets the race fixes (confirm a film plays to its end and a seek far ahead plays on).
+## App 0.5.3: Kino's pages on iDrive 8's screen (step 3 of docs/IDRIVE8.md)
+
+- The page is the kit's (`PAGE`: 1600 x 520, iDrive 8 2080 x 520), not a fixed 1600: on iDrive 8 the backdrop, the top
+  bar (Search and Settings at the right edge) and the shelves use the whole 2880-wide area. Tiles a row come from the
+  width: 7 posters or 4 pictures on iDrive 7 as before, 10 or 5 on iDrive 8.
+- Typing (Search, Find a channel) on iDrive 8 opens the kit's on-screen keyboard (the HMI has no speller for apps
+  there); iDrive 7 keeps the HMI's speller.
+- The decoder's size on iDrive 8: a 16:9 frame as tall as the area (2880 x 764 is wider than ytdec's 2048), as
+  BeeMTube2 asks there.
+- Going back: Kino's top bar stays on every page (a tab always leads out; the player has Close), so the kit's own
+  iDrive 8 back button is not needed.
+- `kino_stage.js` with `KINO_HMI=ID8` runs the iDrive 8 build on a 2880 x 960 renderer (`preview_kino.js` writes its
+  screens); `screenShot()` draws the whole screen with the HMI around it.
+- iDrive 7: every tap target of Movies, Series, an episode list and the Library at the same place as in 0.5.2 (71
+  compared); `test_kino_ui.js` passes. Nothing to see change there.
