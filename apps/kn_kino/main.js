@@ -928,6 +928,7 @@ mgu.run({
             if (on !== videoShown) { videoShown = on; dirty = true; }
         }
         setInterval(() => { try { sync(); } catch (e) { log.error('sync', e); } }, 250);
+        setInterval(() => { if (buffering() && mode === 'player') dirty = true; }, 80);   // (the spinner turns)
         ui.onVisible((name, v) => { if (name === 'VIEW') { sync(); dirty = true; } });
         if (ui.onFocus) ui.onFocus(() => sync());
         if (ctx.onLayout) ctx.onLayout(() => { dirty = true; });
@@ -1013,6 +1014,9 @@ mgu.run({
         const tri = (cv, cx, cy, s, c) => cv.quad([[cx - s * 0.38, cy - s / 2], [cx + s * 0.5, cy], [cx - s * 0.38, cy + s / 2], [cx - s * 0.38, cy - s / 2]], c);
         // Try again: a circle arrow (cv.arc's ring, its head at the top)
         const retryGlyph = (cv, cx, cy, r, c) => { cv.arc(cx, cy, r - 5, r, 40, 340, c); cv.quad([[cx - 4, cy - r - 9], [cx + 10, cy - r + 2], [cx - 4, cy - r + 12], [cx - 4, cy - r - 9]], c); };
+        // waiting for the stream: a coral arc going round (the angle from the clock; redrawn while it shows)
+        const spinner = (cv, cx, cy, r, w) => { const a = (Date.now() / 2.2) % 360; cv.arc(cx, cy, r - w, r, a, a + 110, C.red, { round: true }); };
+        const buffering = () => model.state === 'playing' && !!model.buffering;
         // Kino's mark: a cyan screen outline with the pink play mark in it
         // Kino's mark, w wide: a stem and a rounded diamond outline that read as a K, a play mark inside the diamond (a nod
         // to Stremio's diamond, not its logo). apps/kn_kino/icon.svg is the same drawing (256 box: x 44..223, y 52..204)
@@ -1721,6 +1725,7 @@ mgu.run({
             const bot = BOX.y + BOX.h;
             // (the subtitle above the progress bar's scrim when it shows)
             if (videoShown) { const vr = vbox(BOX.x, BOX.y, BOX.w, BOX.h); cv.video(VID, ...vr, 0); drawSubs(cv, ...vr, model.total > 0 && model.active() && model.state !== 'preparing' ? bot - 120 : 0); }
+            if (buffering()) { const bx = BOX.x + BOX.w / 2, byy = BOX.y + BOX.h / 2; cv.circle(bx, byy, 46, '#00000099'); spinner(cv, bx, byy, 34, 7); }
             const cx = BOX.x + BOX.w / 2, cy = BOX.y + BOX.h / 2 - 10;
             // the title and channel over a scrim at the top
             if (model.title) {
@@ -1898,6 +1903,7 @@ mgu.run({
             }
             if (!overlay() && !pod) {
                 cv.xf(s, 0, 0);
+                if (buffering()) { cv.circle(SW / 2, SH / 2 - 6, 46, '#00000099'); spinner(cv, SW / 2, SH / 2 - 6, 34, 7); }
                 nextPill(cv, SW, SH, tg, (fn) => () => { fn(); wake(); }, false);
                 cv.xf(); ovKeys().filter((k) => k !== 'ov:next').forEach((k) => tg(0, 0, SW, SH, wake, k, 0, k === 'ov:bar' ? turnSeek : undefined));
                 picArea.ctls = [];                         // (hidden: those keys only wake it, no control under a tap)
@@ -2012,6 +2018,7 @@ mgu.run({
                     if (model.state === 'paused') tri(cv, cx + 5, cy, 46, c);
                     else { cv.roundRect(cx - 17, cy - 22, 12, 44, 3, c); cv.roundRect(cx + 5, cy - 22, 12, 44, 3, c); }
                 });
+                if (!menuOpen('a') && buffering()) { cv.arc(cx, cy, 64, 70, 0, 360, '#ffffff22'); spinner(cv, cx, cy, 70, 6); }
                 if (!menuOpen()) skip('ov:ff', cx + (pane ? 180 : 210), 1);   // (under an open list)
                 // right: Quality (a press opens the list of what this title's streams offer; a pick starts the video again
                 // there, at the same second) and zoom (fill crops)

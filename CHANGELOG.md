@@ -216,3 +216,9 @@ First version, forked from RideTube (app 0.7.4, jap-ridetube-d 0.5.15; its histo
   decodes JPEGs in JavaScript) runs at nice 10 always, so ytdec and the fetcher go first. Whether this was the cause
   is still to be seen on the car (HANDOFF.md).
 - Other car: both.
+
+### A spinner while the stream catches up
+
+- The daemon says when a play is waiting for the stream (its state's `buffering`); the app now keeps it and shows a
+  coral arc going round: over the picture on a dark disc while the controls are hidden, round the pause button while
+  they show (and in the windowed player). Both cars.

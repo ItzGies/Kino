@@ -57,6 +57,14 @@ async function main() {
     send({ ev: 'time', elapsed: 1262000, total: 1320000 });
     await sleep(4500); await frame(600);
     shot('7-player-credits-hidden', still, true);
+    // waiting for the stream: the spinner over the picture, then round the pause button with the controls up
+    send({ ev: 'state', state: 'playing', pct: null, id: ep.id, title: 'Family Matters Again S1 E2', buffering: true });
+    await sleep(4500); await frame(300); await frame(300);   // (the controls hide again)
+    shot('7b-player-buffering', still, true);
+    tap('ov:bar'); await frame(300); await frame(300);
+    shot('7c-player-buffering-controls', still, true);
+    send({ ev: 'state', state: 'playing', pct: null, id: ep.id, title: 'Family Matters Again S1 E2', buffering: false });
+    await frame(300);
     speed(60); await sleep(1200); await frame(600);
     shot('8-driving-credits', null, true);
     process.exit(0);
