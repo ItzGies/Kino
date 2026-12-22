@@ -14,7 +14,7 @@ findlib() {
     return 1
 }
 
-echo "KINO-CHECK begin kn-check8 0.1.0"
+echo "KINO-CHECK begin kn-check8 0.1.1"
 
 section "unit"
 run uname -m

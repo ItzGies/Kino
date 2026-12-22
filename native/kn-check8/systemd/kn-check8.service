@@ -11,6 +11,11 @@ Type=oneshot
 # stays active after the report, so the deploy health check sees it active
 RemainAfterExit=yes
 ExecStart=/bin/sh /var/opt/kn-check8/current/report.sh
+# The head unit's default sends a unit's output nowhere (0.1.0's report never reached the journal on an iDrive 8);
+# the Store's own units say journal the same way.
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=kn-check8
 TimeoutStartSec=60
 LimitCORE=1
 
