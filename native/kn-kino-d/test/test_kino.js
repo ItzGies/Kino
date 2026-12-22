@@ -181,13 +181,16 @@ async function main() {
         watchdogMs: 4000, stateDir: stateDir, noSetuid: true, spare: false, resume: false, fetchRetryMs: [], ramDir: null,
         streamAheadMs: 40000, streamBehindMs: 15000, minFreeMb: 1,
         audio8: CAR8 ? { srcGen: srcGen, oapRoot: path.join(tmp, 'oap'), runDir: path.join(tmp, 'run'), oeDir: path.join(tmp, 'oe'), procDir: path.join(tmp, 'proc'),
-            settleS: 0, known: true, noSetuid: true, playerWaitMs: 30, playerAfterMs: 30, dynWaitMs: 300, dynConnectMs: 300, dynListMs: 60, dynAutoMs: 120,
+            // (the unit up 60 s, the 150 s rule: only the app's hello lets the car be asked - audio8 appSeen)
+            settleS: 150, appFloorS: 30, uptimeFile: (() => { const f = path.join(tmp, 'uptime'); fs.writeFileSync(f, '60.00 0.00\n'); return f; })(), known: true, noSetuid: true, playerWaitMs: 30, playerAfterMs: 30, dynWaitMs: 300, dynConnectMs: 300, dynListMs: 60, dynAutoMs: 120,
             dynStartWaitMs: 160, dynLookMs: 250, sdkGapMs: 0, replayAgainMs: 50 } : undefined,
         fetcher: [PY, '-I', path.join(__dirname, '..', 'kinofetch.py'), '--ffmpeg', FETCH_FF, '--ffprobe', FETCH_FP],
         ytRequest: (m, u, h, b, to) => ytdjs.ytRequest(m, u, h, b, to),
         log: (m) => { logs.push(m); if (process.env.KINO_LOG) console.log('  | ' + m); }
     });
-    await d.start();
+    // as the service starts it (ytd.js's main: not awaited): on iDrive 8 the start ends only once the app said hello
+    d.start().catch((e) => { console.error('start: ' + (e && e.stack || e)); });
+    for (let i = 0; i < 400 && !fs.existsSync(d.opts.sock); i++) await sleep(25);
     const c = await client(d.opts.sock);
     c.send({ cmd: 'hello', app: '0.1.0', lang: 'en' });
 

@@ -81,6 +81,7 @@ jobs:
           KINO_CAR=8 node test/test_kino.js
           node test/id8/test_sound.js
           node test/id8/test_sdkread.js
+          node test/id8/test_settle.js
           node test/test_proxy.js
 
       - name: App kit tests

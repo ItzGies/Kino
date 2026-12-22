@@ -93,6 +93,14 @@ A G-series iDrive 8 (firmware `22w38`), from the Store's Save logs, before kn-ch
    shared tests run against a fake iDrive 7 MediaPlayer and a fake iDrive 8 dynamic player.
 6. **On an iDrive 8 car:** DESIGN.md §6, then the roll switches and the processor while playing.
 
+## The wait at the start (0.1.11)
+
+BeeMTube2 waits 150 s after the head unit starts before it asks the car's SOME/IP (Store apps went missing at some
+starts otherwise; not proven). Kino waits until its app has connected - the app manager has then done its start and
+launched ours - and at least 30 s after the start; without the app, 150 s. On the measured car the app manager
+started at 12.8 s and the Store's app drew at 37 s. If Store apps ever go missing after a start with Kino installed,
+this is the first thing to put back (`audio8: { appFloorS: 150 }`).
+
 ## Risks
 
 - **Rolling audio.** On iDrive 8 the switch from the head to the whole file is confirmed (M2, M3), but once per
