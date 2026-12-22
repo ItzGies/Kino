@@ -94,6 +94,15 @@ jobs:
           node kit/tools/test_runtime.js
           node kit/tools/test_kino_ui.js
 
+      - name: Kino on iDrive 8 (kn_kino8, a source package linked by the MGU Store's own linker)
+        run: |
+          cd /tmp/kb
+          git clone -q --depth 1 https://github.com/robertnisipeanu/mgu-store /tmp/mgu-store
+          python3 kit/tools/build.py --hmi ID8 kn_kino
+          node kit/tools/test_node8.js
+          node kit/tools/test_keyboard.js
+          MGU_STORE=/tmp/mgu-store node kit/tools/test_mgu8.js
+
       - name: Commit the programs
         run: |
           cp kit/tools/oapgen/gen.js native/kn-kino-d/prebuilt/oapgen.js

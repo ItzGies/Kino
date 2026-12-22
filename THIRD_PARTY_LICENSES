@@ -5,6 +5,12 @@ RideTube itself is GPL-3.0-or-later (LICENSE). The parts below come from others.
 
 1. kit/ - the idrive7-apps app kit (github.com/cauliflowermossgrape/idrive7-apps), MIT (also kit/LICENSE):
 
+   Its iDrive 8 parts (kit/id8/, kit/runtime/keyboard.js, kit/runtime/sdk.js, the iDrive 8 paths of display.js, mgu.js,
+   renderd.js, sheet.js, signals.js, parked.js and tools/build.py, and tools/id8_link.js, mgu8_harness.js, surface.js,
+   test_keyboard.js, test_mgu8.js, test_node8.js) come from BeeMTube2 by Waliworld
+   (github.com/waliworld/iDrive8-RideTube), under the same MIT licence; adapted for Kino in 2026-12.
+
+
     MIT License
     
     Copyright (c) 2026 cauliflowermossgrape

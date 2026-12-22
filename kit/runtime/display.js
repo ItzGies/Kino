@@ -36,7 +36,15 @@
  * touch while open (a finger drags their lists); push left goes back. Doom ("chrome": false)
  * keeps the upstream dialect. Should the renderer's foreground gate not have the app in front
  * while its screen shows, the app draws in the HMI's own image meanwhile (blocked).
+ *
+ * iDrive 8 (app-spec.json "hmi": "ID8", kit/tools/build.py --hmi ID8): the 2880 x 960 screen. The HMI keeps an empty
+ * host page of the app's; the kit always runs the screen there. The renderer's surface covers the app area only
+ * (y 76..840: the HMI's status strip above and its climate bar below stay the HMI's), the page is wider (PAGE.w 2080,
+ * so it fills the width at the same height), there is no HMI bar or back column: the header has the kit's own back
+ * button (it closes the screen, as the HMI's back arrow does), and the controller is not held (touch only).
  */
+const fs = require('fs');
+const path = require('path');
 const { Recorder, play } = require('./record');
 const { Canvas } = require('./canvas');
 const { RenderClient } = require('./renderd');
@@ -46,14 +54,19 @@ const { leftEdge } = require('./toucharea');
 
 // FrontCCU deflection: short / long push per direction (DREHGEBER enums as numbers)
 const TILT = { 1: 'N', 2: 'N', 4: 'E', 5: 'E', 7: 'S', 8: 'S', 10: 'W', 11: 'W' };
-const PAGE = { w: 1600, h: 520 };
+// the head unit the app was built for (MGU_HMI: tests)
+const HU = process.env.MGU_HMI || (() => {
+    try { return JSON.parse(fs.readFileSync(path.join(__dirname, 'app-spec.json'), 'utf8')).hmi || 'ID7'; } catch (e) { return 'ID7'; }
+})();
+const ID8 = HU === 'ID8';
+const PAGE = { w: ID8 ? 2080 : 1600, h: 520 };
 // bar buttons that only turn pages (Next page, Previous page)
 const PAGER = ['BTN_PAGE', 'BTN_PREV'];
 // px between the header (and the screen's bottom) and a page with no bar under it
 const PAGE_GAP = 6;
 
 /* HMI geometry on the 1920 x 720 centre display (measured on the unit's HMI) */
-const HMI = {
+const HMI7 = {
     screen: { w: 1920, h: 720 },
     img: { x: 124, y: 82, w: 1600, h: 520 },   // canvas screen's image component
     // bar buttons: from x 132, each as wide as its label + 180 px. The label's width in the HMI
@@ -66,13 +79,27 @@ const HMI = {
     headBg: '#000000',                          // the HMI's title / status strip
     status: { x: 1340, h: 76 },                 // status icons top right (notifications .. clock)
 };
+/* iDrive 8's 2880 x 960 centre display: the app area as mgu-render and IterioDev's iDrive 8 apps have it */
+const HMI8 = {
+    screen: { w: 2880, h: 960 },
+    area: { x: 0, y: 76, w: 2880, h: 764 },     // the renderer's surface: under the status strip, over the climate bar
+    img: { x: 0, y: 76, w: 2880, h: 764 },      // (no image component: the area, for a renderer of another screen size)
+    btn: { x: 0, pad: 180, size: 40, k: 1.465 },  // (no HMI bar: the kit's slim bar, from the left edge)
+    left: 0,                                    // no back arrow column
+    back: 112,                                  // the kit's back button, at the header's left end (surface px)
+    barTop: 764,
+    colEnd: 0,
+    headBg: '#000000',
+    status: { x: 2880, h: 0 },                  // the status icons are above the surface
+};
+const HMI = ID8 ? HMI8 : HMI7;
 /* full-screen layout, in the surface's pixels (it covers the whole screen) */
 const FULL = {
     headH: 80,                                  // header in the HMI's title strip
     barH: 48,                                   // slim button bar
     // part of the app's 1600 x 520 drawing shown: the tab bar (y < 38) moves to the header and
     // the side margins are trimmed a little, so the content can be scaled up further
-    src: { x: 12, y: 38, w: 1576, h: 482 },
+    src: { x: 12, y: 38, w: PAGE.w - 24, h: 482 },
 };
 const LAYOUTS = ['full', 'standard'];
 
@@ -121,6 +148,9 @@ class Display {
             if (k === 'renderer') this._mode();
         });
         this._mode();
+        // iDrive 8: the HMI shows only the app's empty page under the renderer's surface; should the surface not come
+        // (no renderer, another app in front...), the page's title says why instead of staying a silent grey page
+        if (ID8) { this.statusT = setInterval(() => this._id8Status(), 1000); if (this.statusT.unref) this.statusT.unref(); }
         // slim bar: light the button the controller is on (HMI focus events) and flash on press
         (this.screen.buttons || []).forEach((b) => {
             const c = ui.rhmi && ui.rhmi.getByName(b[0]);
@@ -147,6 +177,57 @@ class Display {
         });
     }
 
+    /** iDrive 8: why the screen shows nothing but the HMI's page, or null when the renderer has it. */
+    _id8Why() {
+        const g = this.gpu;
+        if (!g) return 'the GPU renderer (mgu-render) is not running';
+        if (!g.ready) return 'waiting for the GPU renderer (mgu-render)';
+        if (this.blocked) return 'the GPU renderer does not see this app in front';
+        if (!this.own()) return g.screen.w !== HMI.screen.w || g.screen.h !== HMI.screen.h
+            ? 'screen ' + g.screen.w + 'x' + g.screen.h + ' is not the 2880x960 this version draws for'
+            : !g.touch ? 'the GPU renderer has no touch routing (update mgu-render)' : 'the GPU renderer gave no placement yet';
+        if (g.visible && g.onScreen === false) return 'the GPU renderer is not showing the picture';
+        return null;
+    }
+    /**
+     * iDrive 8, once a second: the HMI's own page under the surface says how things stand - status lines in its
+     * list (build.py's INFO labels: the screen and the page, the renderer, the app's service; the first line is the
+     * entry module's), read when the drawn screen does not come, and the reason in the page's title once the screen
+     * has stayed empty for 4 s.
+     */
+    _id8Status() {
+        if (!this.screen) return;
+        const ui = this.ui, g = this.gpu, h = ui.hmi || {}, n = this.screen.name;
+        const why = this._id8Why(), now = Date.now();
+        const vis = !!(ui.isVisible && ui.isVisible(n));
+        const b = (v) => (v === null || v === undefined ? '?' : v ? 'yes' : 'no');
+        // (the first line is the entry module's: the version, the start, the tile, the page, the app's code)
+        if (ui.info) {
+            const a = g && g.info && g.info.appArea;
+            ui.info(n + '_INFO2', 'Screen: ' + (why || 'drawn by the GPU renderer (if you can read this, its picture is not reaching the display)') +
+                ' | page: visible ' + b(h.visible) + ', focus ' + b(h.focus) + ', stack ' + (h.stack || '-') + (h.fallback ? ' (no visible events)' : '') + ', shown ' + b(vis));
+            ui.info(n + '_INFO3', 'Renderer: ' + (!g ? 'no socket - is the GPU renderer (mgu-render) installed and running?'
+                : (g.ready ? 'connected' : 'not connected' + (g.lastErr ? ' (' + g.lastErr + ')' : '')) + ' ' + (g.path || '') + (!g.ready ? ''
+                    : ' | ' + (g.native ? 'mgu-render/1, gate ' + b(g.info && g.info.frontGate) : g.iterio ? 'IterioDev dialect' : 'upstream dialect') + ', touch ' + b(g.touch) +
+                      ' | screen ' + g.screen.w + 'x' + g.screen.h + (a ? ', area ' + [a.x, a.y, a.w, a.h].join(',') : '') +
+                      // (mgu-render/1 says whether it has the app in front and on screen; the other dialects do not)
+                      ' | ' + (g.native ? 'in front ' + b(g.front) + ', on screen ' + b(g.onScreen) + ', ' : '') + 'asked ' + b(g.visible) +
+                      ', claims ' + (g.claimed && g.claimed !== '[]' ? 'yes' : 'no') +
+                      ' | frames ' + b(g.frames > 0) + ', ticks ' + b(g.ticks > 0))));
+            ui.info(n + '_INFO4', this.appStatus || 'App: started');
+        }
+        if (!vis) { this.whySince = 0; return; }
+        if (why && !this.whySince) this.whySince = now;
+        if (!why) this.whySince = 0;
+        const show = why && now - this.whySince >= 4000 ? why : null;
+        if (show === (this.titleWhy || null)) return;
+        this.titleWhy = show;
+        const title = this.screen.title || this.spec.title || '';
+        if (show) this.log.warn('display: the screen stays empty: ' + show);
+        if (ui.info) ui.info(n + '_TITLE', show ? title + ' - ' + show : title);
+        else if (ui.text) Promise.resolve(ui.text(n + '_TITLE', show ? title + ' - ' + show : title)).catch(() => {});
+    }
+
     /** Start / stop the GPU path for the 'renderer' setting; wait for the socket if it isn't there yet. */
     _mode() {
         const want = (process.env.MGU_RENDERER || this.settings.get('renderer') || 'auto') !== 'software';
@@ -168,7 +249,12 @@ class Display {
     _startGpu(file) {
         // mgu-render/1 for every app that draws no pixel images (Doom: "chrome": false)
         const native = this.screen.chrome !== false && process.env.MGU_RENDERD_PROTO !== 'upstream';
-        const gpu = this.gpu = new RenderClient(this.spec.id, this.log, Object.assign({ native }, file ? { file } : {}));
+        // iDrive 8: IterioDev's dialect, as the apps that are known to draw on an iDrive 8 car connect (renderd.js
+        // opts.iterio: all the kit needs there - layer, touch claims, pictures, videos - and not subject to the
+        // renderer's foreground gate reading the HMI, which no one has confirmed on an iDrive 8).
+        // MGU_RENDERD_PROTO=native: mgu-render/1 there too.
+        const dialect = ID8 && process.env.MGU_RENDERD_PROTO !== 'native' ? { iterio: true } : { native };
+        const gpu = this.gpu = new RenderClient(this.spec.id, this.log, Object.assign(dialect, file ? { file } : {}));
         gpu.on('ready', () => { if (this.gpu !== gpu) return; this._place(); this._syncVisible(); this._grab(); });
         gpu.on('tick', () => { if (this.gpu === gpu) { this.tickT = Date.now(); this.tickHandlers.forEach((fn) => fn()); } });
         gpu.on('close', () => { if (this.gpu === gpu) { clearTimeout(this.frontTimer); this.blocked = false; this._lost(); } });
@@ -220,11 +306,11 @@ class Display {
     }
 
     /** The kit runs the screen: mgu-render/1 with touch, full-screen layout. */
-    own() { return !!(this.gpu && this.gpu.ready && !this.blocked && this.gpu.native && this.gpu.touch && this.place && this.place.full); }
+    own() { return !!(this.gpu && this.gpu.ready && !this.blocked && this.gpu.rich && this.gpu.touch && this.place && this.place.full); }
     /** own() but for the placement, which depends on it (the bar's height): the renderer and layout allow it. */
     ownable() {
         const g = this.gpu;
-        return !!(g && g.ready && g.native && g.touch && this.layout() === 'full' && g.screen.w === HMI.screen.w && g.screen.h === HMI.screen.h);
+        return !!(g && g.ready && g.rich && g.touch && this.layout() === 'full' && g.screen.w === HMI.screen.w && g.screen.h === HMI.screen.h);
     }
     /** Settings is the header's last tab where the kit runs the screen (the app has a Settings button). */
     hasSettings() { return !!(this.screen && (this.screen.buttons || []).some((b) => b[0] === 'BTN_SETTINGS')); }
@@ -262,8 +348,10 @@ class Display {
     }
     /** HMI back (the controller pushed left): the app's screen closes as with the HMI's back arrow. */
     _back() {
-        this.log.info('display: back (controller pushed left)');
-        Promise.resolve(this.ui.close(this.screen.name)).catch((e) => this.log.warn('back: ' + e));
+        this.log.info('display: back (controller pushed left, or the kit\'s back button)');
+        Promise.resolve(this.ui.close(this.screen.name)).catch((e) => this.log.warn('back: ' + e))
+            // (iDrive 8: the surface goes with it for sure - on an HMI that does not say the page went it would stay up)
+            .then(() => { if (ID8 && this.ui._setVisible) this.ui._setVisible(this.screen.name, false); });
     }
     /** A sheet can be shown now (else the app falls back to the HMI's own screens). */
     canSheet() { return this.own() && this.active(); }
@@ -321,7 +409,11 @@ class Display {
     /** Press bar button id, as the HMI does for a tap or the controller's press. */
     _click(id) {
         const c = this.ui.rhmi && this.ui.rhmi.getByName(id);
-        if (!c || !c.emit) return;
+        if (!c || !c.emit) {
+            // iDrive 8: a button the HMI hasn't got - its handlers are the kit's (mgu.js Ui._press)
+            if (ID8 && this.ui._press) { if (this.sheet && !this.sheet.keepOnBar) this.closeSheet(); this.ui._press(id); }
+            return;
+        }
         if (this.sheet && !this.sheet.keepOnBar) this.closeSheet();
         c.emit('action', {});
     }
@@ -508,6 +600,16 @@ class Display {
             const pl = this.place, sx = x * pl.scale + pl.ox, sy = y * pl.scale + pl.oy;
             // the app takes the whole gesture (a stream under the page): screen px, phase 1 down, 2 move, 3 up
             if (this.onTouch && this.onTouch(phase, sx, sy)) return;
+            // iDrive 8: the kit's back button (a sheet over the page closes first, as push left does) - only while the
+            // header is drawn (this.app: a frame composed with it), not over a page drawn whole (the player). From
+            // BeeMTube2; backW() is 0 on iDrive 7.
+            if (this.backW() && this.app && sy < this.headH() && sx < this.left() - pl.x + this.backW()) {
+                if (phase === 1) { this.ownDown = 'back'; this.downAt = { x, y }; this.dragging = false; } else if (phase === 3 && this.ownDown === 'back') {
+                    this.ownDown = null; this.pressed = 'back'; this.pressedT = Date.now(); this._repaint();
+                    if (this.sheet) this.closeSheet(); else this._back();
+                }
+                return;
+            }
             const bar = sy >= pl.h - this.barH() ? this.buttons().find((b) => sx >= b.x - this.barOff - pl.x && sx < b.x - this.barOff - pl.x + b.w) : null;
             // the header's tabs (Settings among them) work over a sheet too
             const tab = !bar && (this.tabs || []).find(inside);
@@ -614,12 +716,13 @@ class Display {
      *  take their place), so none shows around an HMI popup; shown for every other path. */
     _hmiBar() {
         const hide = this.ownable() && !this.blocked;
-        if (this.hmiBarHidden === hide) return;
+        if (ID8 || this.hmiBarHidden === hide) return;     // (iDrive 8: the host page has no bar)
         this.hmiBarHidden = hide;
         (this.screen.buttons || []).forEach((b) => { if (this.ui.visible) this.ui.visible(b[0], !hide); });
     }
 
     layout() {
+        if (ID8) return 'full';                 // (iDrive 8: the kit always runs the screen)
         const v = this.settings.get('layout') || 'full';
         return LAYOUTS.indexOf(v) >= 0 ? v : 'full';
     }
@@ -632,13 +735,14 @@ class Display {
         if (v === 'standard' || scr.w !== HMI.screen.w || scr.h !== HMI.screen.h) {
             pl = { x: HMI.img.x, y: HMI.img.y, w: HMI.img.w, h: HMI.img.h, scale: 1, ox: 0, oy: 0, full: false };
         } else {
-            // the surface covers the whole screen, so the HMI's own bar can't show under the back
-            // arrow column; the page content goes right of that column
-            const w = scr.w - this.left(), h = scr.h, src = FULL.src;
+            // the surface covers the whole screen (iDrive 8: the app area), so the HMI's own bar can't show under the
+            // back arrow column; the page content goes right of that column
+            const A = HMI.area || { x: 0, y: 0, w: scr.w, h: scr.h };
+            const w = A.w - this.left(), h = A.h, src = FULL.src;
             const ah = h - this.headH() - this.barH();
             const s = Math.floor(Math.min(w / src.w, ah / src.h) * 1000) / 1000;
             pl = {
-                x: 0, y: 0, w: scr.w, h, full: true,
+                x: A.x, y: A.y, w: A.w, h, full: true,
                 scale: s,
                 ox: this.left() + Math.round((w - src.w * s) / 2 - src.x * s),
                 oy: Math.round(this.headH() + (ah - src.h * s) / 2 - src.y * s),
@@ -663,7 +767,7 @@ class Display {
             // "fill": the page's whole canvas is the screen (its 1600 across the 1920), drawn from the top-left
             // corner; extra = the logical px it has below its 520
             if (this.fill()) {
-                const k = scr.w / PAGE.w;
+                const k = A.w / PAGE.w;
                 // touchX: where the app's taps start - 0 when every renderer lets it claim the back column, else HMI.left
                 // (a tap there would reach the HMI and close the app, so the page keeps its targets out of it)
                 const edge = leftEdge(scr.w, null, null, scr.h);
@@ -915,16 +1019,26 @@ class Display {
         const tb = this.own() ? this._tabList() : r.chrome.tabs || { tabs: [], sel: -1, badges: [] };
         // compact header in the HMI strip's own black, only as wide as its name, tabs and badges:
         // right of it the HMI's strip shows through (radio station, phone signal, status icons)
-        const hx = this.left() - pl.x, whole = this.whole(), fill = this.fill();
-        const end = fill ? 0 : G.header(c, Object.assign({}, t, { bg: HMI.headBg }), hx, 0, (whole ? W : HMI.status.x - pl.x) - hx, FULL.headH,
+        const hx = this.left() - pl.x, whole = this.whole(), fill = this.fill(), bw = this.backW();
+        const end = fill ? 0 : G.header(c, Object.assign({}, t, { bg: HMI.headBg }), hx + bw, 0, (whole ? W : HMI.status.x - pl.x) - hx - bw, FULL.headH,
             this.screen.title || this.spec.title, tb.tabs, tb.sel, tb.badges, true, true);
+        if (bw) {
+            // iDrive 8: the kit's back button (closes the screen, as the HMI's back arrow does on iDrive 7)
+            const lit = this.pressed === 'back' && Date.now() - this.pressedT < 300;
+            c.fillRect(hx, 0, bw, FULL.headH, HMI.headBg);
+            if (lit) c.roundRect(hx + 14, 8, bw - 28, FULL.headH - 16, 14, G.withAlpha(t.sel || t.accent, 0.35));
+            const ax = hx + bw / 2 + 6, ay = FULL.headH / 2;
+            c.polyline([[ax + 6, ay - 18], [ax - 12, ay], [ax + 6, ay + 18]], 6, '#ffffff');
+            c.fillRect(hx + bw - 2, 14, 2, FULL.headH - 28, G.withAlpha('#ffffff', 0.22));
+        }
         // the HMI's own title is in the strip under the header: a narrower header (a sheet: no tabs) stays
         // as wide as the app's widest, so none of that title shows beside it
         if (!this.sheet && !fill) this.headMax = Math.max(this.headMax || 0, end);
         // and never narrower than that title itself (HMI font, measured: YouTube's ends at x 305), else its tail
         // shows right of a short header with no tabs
         const hmiTitle = hx + 20 + c.textWidth(this.screen.title || this.spec.title || '', HMI.btn.size, { font: 'label' }) * HMI.btn.k + 24;
-        const sx = this.headEnd = whole || fill ? W : Math.min(HMI.status.x - pl.x, Math.ceil(Math.max(end, this.headMax || 0, hmiTitle)));
+        // (iDrive 8: the header is the app's across the whole width, nothing of the HMI shows in it)
+        const sx = this.headEnd = whole || fill || ID8 ? W : Math.min(HMI.status.x - pl.x, Math.ceil(Math.max(end, this.headMax || 0, hmiTitle)));
         if (sx > end && !fill) { c.fillRect(end, 0, sx - end, FULL.headH - 2, HMI.headBg); c.fillRect(end, FULL.headH - 2, sx - end, 2, G.withAlpha('#ffffff', 0.22)); }
         // the tab the controller is on (the kit holds it: Display._ccu)
         const ft = this.focusTab != null && (!this.sheet || this.sheetHead) && (c.tabRects || []).find((q) => q.i === this.focusTab);
@@ -1034,6 +1148,8 @@ class Display {
     fill() { return !!(this.screen && this.screen.fill === true && this.screen.hmi === false); }
     /** Where the page starts: right of the HMI's back arrow column, or at 0 for "fill". */
     left() { return this.fill() ? 0 : HMI.left; }
+    /** iDrive 8: the kit's back button at the header's left end (surface px), where the header shows; else 0. */
+    backW() { return ID8 && this.headH() ? HMI.back : 0; }
 
     /**
      * The HMI's bar buttons in screen pixels, unscrolled: [{ id, label, x, w }]. Where the kit runs
@@ -1065,4 +1181,4 @@ class Display {
     onLayout(fn) { this.layoutHandlers.push(fn); }
 }
 
-module.exports = { Display, HMI, FULL };
+module.exports = { Display, HMI, FULL, PAGE, ID8 };

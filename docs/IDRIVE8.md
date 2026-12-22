@@ -59,7 +59,7 @@ A G-series iDrive 8 (firmware `22w38`), from the Store's Save logs, before kn-ch
 ## Order of work
 
 1. **Done (kn-kino-d 0.1.9):** the iDrive 7 sound in `audio7.js`, nothing changed. Confirm on the iDrive 7 car.
-2. **The kit:** bring in BeeMTube2's `kit/id8/` (`sdk.js`, `boot.js`), `kit/runtime/sdk.js`, `keyboard.js`,
+2. **Done (app 0.5.2, branch `idrive8-kit`): the kit:** bring in BeeMTube2's `kit/id8/` (`sdk.js`, `boot.js`), `kit/runtime/sdk.js`, `keyboard.js`,
    `build.py --hmi ID8` (`ID8_PROXIES`) and its tests (`test_mgu8.js`, `test_node8.js`, `mgu8_harness.js`). Kino's
    `canvas`, `sheet`, `renderd`, `mgu` and `display` differ from BeeMTube2's: a merge, not a copy.
 3. **The app at 2880 x 764:** the rail, poster rows, the featured backdrop, the player, the podcast view, search with

@@ -20,7 +20,7 @@
  */
 const fs = require('fs');
 const path = require('path');
-const { OnlineApp, logging } = require('oap-sdk');
+const { OnlineApp, logging } = require('./sdk');
 const themes = require('./themes');
 const { Display } = require('./display');
 const { frameLoop } = require('./loop');
@@ -28,8 +28,20 @@ const { HmiText } = require('./hmi-text');
 const { listSheet } = require('./sheet');
 const { Life } = require('./life');
 
-const sdkLog = logging.getSDKLogger();
+// (an oap-sdk generated on the head unit leaves out a name its donor app does not resolve: without the SDK's logger
+// the app's own log file is the log)
+const sdkLog = logging && logging.getSDKLogger ? logging.getSDKLogger() : { error() {}, warn() {}, info() {}, debug() {} };
 const SPEC = JSON.parse(fs.readFileSync(path.join(__dirname, 'app-spec.json'), 'utf8'));
+// iDrive 8 (kit/tools/build.py --hmi ID8): the HMI has an empty host page per drawn screen and nothing else of the app's;
+// the kit draws the rest (display.js). Components the app names that aren't there (menus, bar buttons) are quiet:
+// their onClick handlers run when the kit presses them (ui._press).
+const ID8 = SPEC.hmi === 'ID8';
+// iDrive 8: the app's entry module (kit/id8/boot.js, the one module the head unit links against its oap-sdk) starts the
+// SDK, registers the tile, opens the page and answers the app manager; the kit gets its OnlineApp and its events here
+// (through kit/sdk.js) and does none of that itself. The entry module runs in the head unit's own way of loading a
+// bundle: its objects may come from another JavaScript context than this file's, so nothing here tells what they
+// are with instanceof.
+const HOST = ID8 ? require('./sdk').host || null : null;
 
 /* ---------------- paths ---------------- */
 // cwd of an OAP app is oap_<uid>/data; source is oap_<uid>/source
@@ -51,7 +63,8 @@ function fileLog(level, msg) {
 }
 // The SDK can swallow the first RHMI resource error and fail later with a misleading
 // null entry-point factory. Preserve the original warnings/errors in the app log.
-['warn', 'error'].forEach((level) => {
+// (iDrive 8: the SDK has started by the time the kit loads, and its logger is left as it is)
+if (!ID8) ['warn', 'error'].forEach((level) => {
     const original = sdkLog[level];
     sdkLog[level] = (...args) => {
         const message = args.map((x) => x && x.stack || String(x)).join(' ');
@@ -61,7 +74,7 @@ function fileLog(level, msg) {
 });
 // ...and the SDK's info lines that say why it did not create the app's screens (a CONFIG_STATE start, a
 // resource error, or a newer SDK's "conditionalLoading rhmiLoadingEnabled skipping loading": issue #39)
-{
+if (!ID8) {
     const original = sdkLog.info;
     sdkLog.info = (...args) => {
         const message = args.map((x) => x && x.stack || String(x)).join(' ');
@@ -79,7 +92,8 @@ const log = {};
 });
 
 // crashes otherwise only reach DLT; keep the reason next to the app's log
-process.on('uncaughtException', (e) => { fileLog('FATAL', 'uncaught: ' + (e && e.stack || e)); process.exit(1); });
+// (iDrive 8: the entry module logs it, shows it on the app's page, and the app runs on)
+process.on('uncaughtException', (e) => { fileLog('FATAL', 'uncaught: ' + (e && e.stack || e)); if (!ID8) process.exit(1); });
 process.on('exit', (code) => fileLog(code ? 'FATAL' : 'INFO', 'exit code ' + code + ' rss=' + Math.round(process.memoryUsage().rss / 1048576) + 'MB'));
 
 /* ---------------- settings (persisted in data/settings.json) ---------------- */
@@ -153,11 +167,20 @@ class Ui {
         this._topHandlers = [];
         this.timing = { png: 0, push: 0 };    // ms spent encoding / handing images to the HMI
         this._cnText = new HmiText();
+        this._missing = Object.create(null);  // names said once to have no component
+        this._virtual = Object.create(null);  // name -> click handlers of components the HMI hasn't got (iDrive 8)
     }
     comp(name) {
         const c = this.rhmi && this.rhmi.getByName(name);
-        if (!c) log.warn('no RHMI component named ' + name);
+        if (!c && !this._missing[name]) { this._missing[name] = true; log.warn('no RHMI component named ' + name + (ID8 ? ' (iDrive 8: drawn by the kit)' : '')); }
         return c;
+    }
+    /** Press component name as the HMI would: its click handlers (a component the HMI hasn't got: the kit's, iDrive 8). */
+    _press(name, ev) {
+        const c = this.rhmi && this.rhmi.getByName(name);
+        if (c && c.emit) { c.emit('action', ev || {}); return true; }
+        (this._virtual[name] || []).forEach((fn) => { log.info('click ' + name); Promise.resolve().then(() => fn(ev || {})).catch((e) => log.error('click ' + name, e)); });
+        return !!this._virtual[name];
     }
     _try(what, p) {
         let timer;
@@ -169,6 +192,18 @@ class Ui {
         const c = this.comp(name);
         if (c && !row && (!cell || cell === 'Text') && this.display) this.display.label(name, text);   // slim bar mirrors it
         return c ? this._try('text ' + name, this._cnText.set(c, name, row || 0, cell || 'Text', text, options)) : Promise.resolve();
+    }
+    /**
+     * A line of plain text in a label or title of the HMI's own page (iDrive 8: the host page's status lines, read
+     * when the drawn screen does not come). ASCII only; written when it changed; a component that is not there is quiet.
+     */
+    info(name, text) {
+        const c = this.rhmi && this.rhmi.getByName(name);
+        const s = String(text).replace(/[^\x20-\x7e]/g, '?').slice(0, 230);
+        this._info = this._info || Object.create(null);
+        if (!c || this._info[name] === s) return Promise.resolve();
+        this._info[name] = s;
+        return this._try('info ' + name, Promise.resolve().then(() => c.setValue(0, 'Text', s, 'Text')));
     }
     /** Set several cells of one row: ui.cells('LIST', 3, { Text1stCol: 'a', Text2ndCol: 'b' }) */
     cells(name, row, obj) {
@@ -195,6 +230,7 @@ class Ui {
     onClick(name, fn) {
         const c = this.comp(name);
         if (c) c.on('action', (ev) => { log.info('click ' + name); if (this.display) this.display.wake(); Promise.resolve().then(() => fn(ev || {})).catch((e) => log.error('click ' + name, e)); });
+        else if (ID8) (this._virtual[name] = this._virtual[name] || []).push(fn);
     }
     open(stateName) { this._raise(stateName); return this._try('open ' + stateName, this.rhmi.openState(stateName)); }
     /**
@@ -263,7 +299,8 @@ class Ui {
         // coalesce: if a push is in flight, remember only the newest frame
         if (st.busy) { st.next = img; return st.busy; }
         const run = async (frame) => {
-            const c = this.comp(name);
+            // (iDrive 8: no image component - the renderer draws the screen, or nothing shows)
+            const c = ID8 ? this.rhmi && this.rhmi.getByName(name) : this.comp(name);
             if (!c) return;
             // a frame identical to the one on screen (parked car, steady values) is not encoded and
             // pushed again - that is most of a frame's cost. Re-sent every 5 s anyway, and after the
@@ -460,7 +497,9 @@ class Widget {
 function wireSettings(ctx) {
     const { ui, settings } = ctx;
     const schema = settings.schema;
-    // the settings screen, or an app's own menu screen that shows them ("settings": true)
+    // the settings screen, or an app's own menu screen that shows them ("settings": true); iDrive 8 has neither (the app
+    // opens the kit's settings sheet itself)
+    if (ID8) return;
     if (!schema.length || !schema.some((s) => ui.comp('SET_' + s.key.toUpperCase()))) return;
     // choice / number settings are drop-downs (kit/tools/build.py): their rows are the values in this order
     const values = (s) => (s.type === 'choice' ? (s.options || []).map((o) => o[0]) : s.type === 'number' ? s.steps || [] : null);
@@ -504,17 +543,88 @@ function widgetText(s) {
     return String(s).replace(/°/g, '').replace(/[^\x20-\x7e]/g, '');
 }
 
+/*
+ * iDrive 8: which of our screens shows, from the page's own visible and focus events, as the MGU Store's drawn
+ * screens follow them. The HMI's stack does not hide the screen (0.4.0 hid the page by iDrive 7's reading of the
+ * stack, 0.4.1 still whenever a stack came without ROOT_APP) and does not show it; only on an HMI that sends no
+ * visible events at all (hmi.fallback: none ever, 5 s after the page opened) the stack is all there is: ROOT_APP =
+ * the app is in front, its screen shows; keys without it = the user left. The entry module says when it opens the
+ * page ('front', 'opened') and when the app manager says the app left the screen ('hidden').
+ */
+function watchId8(ui, tracked, mainName) {
+    // RHMI values come as booleans, or as 1 / 0 or strings (the Store's isTrue, on both HMIs)
+    const yes = (v) => v === true || v === 'true' || v === 1 || v === '1';
+    // what the HMI last said, for the page's status lines and the log, beside the entry module's own facts
+    const hmi = Object.assign(HOST.facts, { visible: null, focus: null, stack: '-', events: 0, fallback: false });
+    ui.hmi = hmi;
+    let sawFront = false;            // one of our screens has been shown
+    // the first few raw events in the app's log: what this HMI sends, for a report from the car
+    const seenLog = {};
+    const logOnce = (line) => { const k = line.replace(/[0-9]+/g, '#'); if ((seenLog[k] = (seenLog[k] || 0) + 1) <= 3) log.info('hmi: ' + line); };
+    tracked.forEach((s) => {
+        const st = ui.comp(s.name);
+        if (!st || !st.on) return;
+        st.on('visible', (ev) => {
+            const on = yes(ev && ev.visible);
+            logOnce('visible ' + s.name + ' ' + JSON.stringify(ev));
+            hmi.visible = on; hmi.events++;
+            if (hmi.fallback) { hmi.fallback = false; log.info('hmi: visible events after all - they decide again'); }
+            if (on) { sawFront = true; ui._raise(s.name); }
+            ui._setVisible(s.name, on);
+        });
+        // a popup over the screen (options, warnings, calls) takes its focus: the display hides the GPU overlay
+        // meanwhile, so the popup is never covered
+        st.on('focus', (ev) => {
+            const on = !(ev && typeof ev === 'object' && 'focus' in ev) || yes(ev.focus);
+            logOnce('focus ' + s.name + ' ' + JSON.stringify(ev));
+            hmi.focus = on;
+            ui._setFocus(s.name, on);
+        });
+    });
+    ui.rhmi.on('applicationStackChanged', (stack) => {
+        try {
+            // (a Map by what it can do: one from the SDK's context is no instance of this file's Map)
+            const isMap = !!stack && typeof stack === 'object' && typeof stack.keys === 'function' && typeof stack.entries === 'function' && typeof stack.get === 'function';
+            const keys = isMap ? Array.from(stack.keys()) : stack && typeof stack === 'object' ? Object.keys(stack) : [];
+            let said = '';
+            try { said = JSON.stringify(isMap ? Array.from(stack.entries()) : stack).slice(0, 300); } catch (e) { said = String(stack); }
+            logOnce('stack ' + said);
+            if (!keys.length) return;
+            const root = keys.indexOf('ROOT_APP') >= 0;
+            hmi.stack = root ? 'ROOT_APP' : String(keys.slice(0, 3).join(',')).slice(0, 30);
+            if (!hmi.fallback) return;
+            tracked.forEach((s) => {
+                if (root) { sawFront = true; ui._raise(s.name); ui._setVisible(s.name, true); ui._setFocus(s.name, true); } else if (sawFront) ui._setVisible(s.name, false);
+            });
+        } catch (e) { log.warn('stack: ' + e); }
+    });
+    HOST.on('front', () => { sawFront = true; });
+    HOST.on('opened', () => {
+        sawFront = true; ui._raise(mainName); ui._setVisible(mainName, true);
+        // an HMI that has never said "visible", 5 s after it opened the page: the stack decides until it does
+        setTimeout(() => {
+            if (hmi.events || hmi.fallback) return;
+            hmi.fallback = true;
+            log.warn('hmi: no visible event 5 s after the page opened - the screen follows the stack until one comes');
+        }, 5000);
+    });
+    // the app manager says the app left the screen - the Store's app takes its screens as hidden then
+    HOST.on('hidden', () => { log.info('hmi: the app left the screen (changeVisibility)'); tracked.forEach((s) => ui._setVisible(s.name, false)); });
+}
+
 /* ---------------- run ---------------- */
 async function run(impl) {
     try { return await runInner(impl); } catch (e) {
         // log only: no process.exit here. On the car an unexpected exit makes CorruptAppsHandler
         // wipe the app's data, and a second one uninstalls a custom app.
         fileLog('FATAL', 'start failed: ' + (e && e.stack || e));
+        if (HOST) HOST.facts.error = 'start failed: ' + String(e && e.message || e).slice(0, 120);
         throw e;
     }
 }
 async function runInner(impl) {
-    const app = new OnlineApp();
+    if (ID8 && !HOST) throw new Error('iDrive 8: the kit runs under the app\'s entry module (kit/id8/boot.js), which is not there');
+    const app = HOST ? HOST.app : new OnlineApp();
     log.info('starting ' + SPEC.id + ' ' + SPEC.version);
     // interfaces this unit lacks, which the installer left out (app.json "_optional")
     try {
@@ -523,18 +633,24 @@ async function runInner(impl) {
     } catch (e) { /* none missing */ }
     // lifecycle as BMW's M Laptimer does it: report the status (life.js) as soon as the app
     // status channel is up, report HMI visibility, and exit when MainApp asks us to shut down
-    const life = new Life(app, log);
+    // (iDrive 8: the entry module's; nothing is reported from here)
+    const life = ID8 ? { sync: () => Promise.resolve(), setShown() {}, setWidget() {}, hold: () => Promise.resolve() } : new Life(app, log);
     const active = () => life.sync(true);
-    app.on('appStatusProxyReady', active);
-    app.on('shutdown', () => { log.info('shutdown requested by MainApp'); setTimeout(() => process.exit(0), 200); });
     // home-screen widget: MainApp hands it over (now or whenever one is placed)
     const widget = new Widget(SPEC.startWidget);
-    if (SPEC.startWidget) {
-        patchStartWidgetEvents(app);
-        app.on('startWidgetInitialized', (rhmiApp) => { log.info('widget initialized'); widget.attach(rhmiApp); life.setWidget(true); });
+    if (!ID8) {
+        app.on('appStatusProxyReady', active);
+        // the SDK's own 'error' event: without a listener Node throws it, and the app would end on a failure the SDK
+        // only meant to report
+        app.on('error', (e) => log.warn('OnlineApp error: ' + (e && e.stack || e)));
+        app.on('shutdown', () => { log.info('shutdown requested by MainApp'); setTimeout(() => process.exit(0), 200); });
+        if (SPEC.startWidget) {
+            patchStartWidgetEvents(app);
+            app.on('startWidgetInitialized', (rhmiApp) => { log.info('widget initialized'); widget.attach(rhmiApp); life.setWidget(true); });
+        }
+        await app.start();
+        active();
     }
-    await app.start();
-    active();
     if (!app.rhmiApplication) {
         // The SDK did not create the app's screens: nothing can be shown. Stay up (idle) rather than throw: a
         // crash makes CorruptAppsHandler wipe the app's data, and a second one uninstalls it (issue #39).
@@ -594,6 +710,8 @@ async function runInner(impl) {
         onBack(fn) { display.onBack = fn; },
         /** focus(key): the controller onto the page's target key (cv.target), e.g. the tile a Back returns to. */
         focus(key) { display.focusPage(key); },
+        /** status(text): the app's own line among the page's status lines (iDrive 8: what its service says; display.js). */
+        status(text) { display.appStatus = String(text); },
         /** Show a sheet (sheet.js) over the page; false where it can't be (software path, other renderers). */
         sheet(sh) { return display.openSheet(sh); },
         /** hideButton(id, hide = true): leave bar button id out where the kit runs the screen (its job is on the page there); false puts it back. */
@@ -632,10 +750,33 @@ async function runInner(impl) {
 
     // visibility of our states (pauses rendering when the user leaves); the HMI's settings screen too (the
     // drawn screen gives way to it: display.js)
-    const tracked = (SPEC.screens || []).concat(SPEC.settings && SPEC.settings.length ? [{ name: 'SETTINGS' }] : []);
+    const tracked = (SPEC.screens || []).concat(SPEC.settings && SPEC.settings.length && !ID8 ? [{ name: 'SETTINGS' }] : []);
+    const mainName = (SPEC.screens && SPEC.screens[0] && SPEC.screens[0].name) || 'MAIN';
+    // never let a UI call that the HMI does not answer block the app start:
+    // MainApp shows "loading app" until initialized() is called
+    const step = (what, p, ms) => {
+        let timer;
+        return Promise.race([
+            Promise.resolve(p).then(() => log.info(what + ' done')),
+            new Promise((res) => { timer = setTimeout(() => { log.warn(what + ' still pending after ' + ms + ' ms, continuing'); res(); }, ms); }),
+        ]).catch((e) => log.error(what, e)).then(() => clearTimeout(timer));
+    };
+    if (ID8) {
+        // Everything up to here ran in the turn the entry module loaded the app in: the handlers below are on the
+        // page before it opens. The app's own start comes after; the entry module does not wait for it, and a
+        // start that fails is said on the page's status lines (the tile and the page work without it).
+        watchId8(ui, tracked, mainName);
+        process.on('unhandledRejection', (e) => log.error('unhandled', e));
+        if (impl && impl.start) {
+            await step('app start', Promise.resolve().then(() => impl.start(ctx))
+                .catch((e) => { HOST.facts.error = 'app start: ' + String(e && e.message || e).slice(0, 120); throw e; }), 5000);
+        }
+        HOST.facts.kit = 'started';
+        return ctx;
+    }
     tracked.forEach((s) => {
         const st = ui.comp(s.name);
-        if (st && st.on) st.on('visible', (ev) => { if (ev && ev.visible) ui._raise(s.name); ui._setVisible(s.name, !!(ev && ev.visible)); });
+        if (st && st.on) st.on('visible', (ev) => ui._setVisible(s.name, !!(ev && ev.visible)));
         // a popup over the screen (options, warnings, calls) takes its focus: the display hides
         // the GPU overlay meanwhile, so the popup is never covered
         if (st && st.on) st.on('focus', (ev) => ui._setFocus(s.name, !(ev && ev.focus === false)));
@@ -667,7 +808,6 @@ async function runInner(impl) {
 
     // entry points (tiles): map them to the main screen once, up front, like
     // BMW's own apps do; a tap then only opens the mapped state
-    const mainName = (SPEC.screens && SPEC.screens[0] && SPEC.screens[0].name) || 'MAIN';
     let entryUuids = [];
     try {
         const appDesc = JSON.parse(fs.readFileSync(path.join(APP_ROOT, 'rhmiData', 'application.json'), 'utf8'));
@@ -688,7 +828,7 @@ async function runInner(impl) {
         opening = map
             .then(() => (mainState && mainState.updateResources ? mainState.updateResources().catch(() => {}) : null))
             .then(() => ui.rhmi.openEntryState(uuid))
-            .then(() => { ui._raise(mainName); ui._setVisible(mainName, true); })
+            .then(() => ui._setVisible(mainName, true))
             .catch((e) => {
                 if ((tries || 1) > 1 && /INVALID/.test(String(e && e.message ? e.message : e) + ' ' + JSON.stringify(e || {}))) again = true;
                 else log.error('open entry state', e);
@@ -706,15 +846,6 @@ async function runInner(impl) {
         openEntry(uuid);
     });
 
-    // never let a UI call that the HMI does not answer block the app start:
-    // MainApp shows "loading app" until initialized() is called
-    const step = (what, p, ms) => {
-        let timer;
-        return Promise.race([
-            Promise.resolve(p).then(() => log.info(what + ' done')),
-            new Promise((res) => { timer = setTimeout(() => { log.warn(what + ' still pending after ' + ms + ' ms, continuing'); res(); }, ms); }),
-        ]).catch((e) => log.error(what, e)).then(() => clearTimeout(timer));
-    };
     // push every screen's and pop-up's rows to the HMI once (BMW apps do this via
     // updateResources before opening a state); until then the HMI has no rows,
     // lists render empty and a pop-up opens blank (its text update: INVALID_MODELID)

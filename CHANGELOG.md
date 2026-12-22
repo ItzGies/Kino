@@ -129,3 +129,19 @@ First version, forked from RideTube (app 0.7.4, jap-ridetube-d 0.5.15; its histo
   from `ytd.js` to `audio7.js`, unchanged, so the daemon can pick the car's sound at start once there is an iDrive 8
   one (docs/IDRIVE8.md). Nothing changes on the car; the tests pass as before.
 - Other car: iDrive 8 needs it (it is the base of its sound module); nothing to port by hand.
+
+## App 0.5.2: the kit can build Kino for iDrive 8 (step 2 of docs/IDRIVE8.md)
+
+- The kit gains BeeMTube2's iDrive 8 support (Waliworld, MIT): `kit/id8/` (the entry module the head unit links
+  against its oap-sdk, and its SDK shim), `kit/runtime/sdk.js` (the SDK through one module on both cars),
+  `kit/runtime/keyboard.js` (the on-screen keyboard), the iDrive 8 paths of `display.js`, `mgu.js`, `renderd.js`,
+  `sheet.js`, `signals.js`, `parked.js`, and `build.py --hmi ID8`, which makes a source package (`mgu-app.json`) the
+  head unit builds. Taken as BeeMTube2's changes since its iDrive 8 work began, applied onto Kino's newer kit; three
+  hunks by hand. Left out: its finger callbacks and drag-direction lock (they would change touch on iDrive 7).
+- `app.json` has an `id8` entry: `kn_kino8`, its own Store id, not listed in `mgu-repo.json` yet (step 5).
+- Tests: `test_keyboard.js`, `test_node8.js` (now Kino's service files too) and `test_mgu8.js` (Kino's iDrive 8
+  package linked by the MGU Store's own linker, then opened in a stand-in head unit in every way the car may send its
+  events: all pass). CI builds and tests both cars.
+- iDrive 7: the package differs only in the kit's JavaScript (the screens, texts, pictures and manifest are as in
+  0.5.1); `test_kino_ui.js` passes as before. To confirm on the car: it opens, draws, scrolls and plays as 0.5.1.
+- Other car: this is the iDrive 8 work itself; the layout for its 2880 x 764 screen is step 3.
