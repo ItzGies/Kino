@@ -39,8 +39,25 @@ A G-series iDrive 8 (firmware `22w38`), from the Store's Save logs, before kn-ch
     `...TempMedia`. `OapGenericMedia` appears once in the SOME/IP description, not as an instance BeeMTube2 found.
   - Sound card `apl_mgu` (SmartXbar), playback PCMs 0 and 1: room for BeeMTube2's own player (DirectRoute).
   - Swap 3 GB; 4.7 GB free counting the cache.
-- BeeMTube2 **plays with sound** on this car (the owner). Its `state/sound.json` was empty when read, so which way
-  it kept is still to see: its Settings > Diagnostics after a play says it on the first line.
+- BeeMTube2 **plays with sound** on this car. Its Settings > Diagnostics (photographed after a play, 22 Dec):
+  - **The way it kept** (found by trying, 2 plays): `dyn:DynamicMediaPlayerTempMedia`, BMW's item with the
+    **file path**, a start position, the audio focus as its own app, timer 0, **times in ms**.
+  - **The order that plays:** `getAudioFocus(<app id>, <client name>, 0)` -> OK and a token; `connectionState`
+    CS_CONNECTING -> CS_CONNECTED; `currentAudioFocus` HAS_FOCUS; `createPlaylist` with one item (`FILE_SIZE`,
+    `ITEM_ID`, `FILE_NAME` = the m4a's path; pos 1) -> OK, list 1/1; `startedPosition(1, 0)` -> PLAYS;
+    `currentItemTime {elapsed, total}` in ms after that.
+  - **The head's switch** (`audio.head.m4a` -> `audio.m4a`, 3 s in) works, but once the player answered OK to a
+    new playlist **and left its list empty** (list 0/0, started anyway; its time stayed at the old item). A second
+    `createPlaylist` of the same file then played (list 1/1). Kino rolls every few minutes, so each roll must check
+    for list 1/1 and make the playlist again when it is empty.
+  - **The file has to be readable by BMW's media programs:** they run as other users (`mediaengine` 4103,
+    `mediaapp` 4100, group 4150). Every folder on the way must let others in (BeeMTube2: cache 0711, the video's
+    folder 0711) and the file must be 0644. Kino's service already makes `/var/opt/kn-kino-d/cache` 0711; the
+    rolling files and their folders must be checked against this.
+  - BMW's own player (`MediaPlayerImpl`, read from an app on the car) maps its sources Entertainment, Interrupt,
+    Overlay, EntertainmentTemp and EntertainmentTempLum to the dynamic instances; a playlist item's id comes from
+    BMW's own generator, ours from BeeMTube2's (`sdkread.js`).
+
 - So: everything but the sound is shared as it is. The iDrive 8 work is the kit, the layout, the sound module and
   the packaging.
 
@@ -58,13 +75,16 @@ A G-series iDrive 8 (firmware `22w38`), from the Store's Save logs, before kn-ch
 
 ## Order of work
 
-1. **Done (kn-kino-d 0.1.9):** the iDrive 7 sound in `audio7.js`, nothing changed. Confirm on the iDrive 7 car.
-2. **Done (app 0.5.2, branch `idrive8-kit`): the kit:** bring in BeeMTube2's `kit/id8/` (`sdk.js`, `boot.js`), `kit/runtime/sdk.js`, `keyboard.js`,
+1. **Done (kn-kino-d 0.1.9):** the iDrive 7 sound in `audio7.js`, nothing changed. Tried on the iDrive 7 car under
+   its branch number 0.1.8 (no change seen); main had its own 0.1.8 by then, so 0.1.9 on the car is the sure check.
+2. **Done (app 0.5.2, branch `idrive8-kit`; tried on the iDrive 7 car as 0.5.1, no change seen; the same doubt): the
+   kit:** bring in BeeMTube2's `kit/id8/` (`sdk.js`, `boot.js`), `kit/runtime/sdk.js`, `keyboard.js`,
    `build.py --hmi ID8` (`ID8_PROXIES`) and its tests (`test_mgu8.js`, `test_node8.js`, `mgu8_harness.js`). Kino's
    `canvas`, `sheet`, `renderd`, `mgu` and `display` differ from BeeMTube2's: a merge, not a copy.
 3. **The app at 2880 x 764:** the rail, poster rows, the featured backdrop, the player, the podcast view, search with
    the keyboard. Previewed with `preview_kino.js` for ID8; `test_kino_ui.js` for both.
-4. **The iDrive 8 sound:** `audio8/` behind the same interface as `audio7.js` (see its header). BeeMTube2's
+4. **The iDrive 8 sound:** `audio8/` behind the same interface as `audio7.js` (see its header), starting with the
+   way above (TempMedia, file path, ms) and BeeMTube2's others behind "No sound?". BeeMTube2's
    `docs/upstream-port.md` names the hooks to fit into the daemon's flow: resume in place (`audio.holds()`), the
    head file's switch, "No sound?" (`nosound`), `diag`, `soundreset`, the state's `snd`. Then the rolls (below).
 5. **Packaging and CI:** `mguHmi` on the service and kn-ffmpeg, jap-node22 for iDrive 8, the `kn_kino8` entry, the
