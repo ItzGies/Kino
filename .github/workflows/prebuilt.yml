@@ -78,6 +78,9 @@ jobs:
           cd native/kn-kino-d
           python3 -I test/test_kinofetch.py
           node test/test_kino.js
+          KINO_CAR=8 node test/test_kino.js
+          node test/id8/test_sound.js
+          node test/id8/test_sdkread.js
           node test/test_proxy.js
 
       - name: App kit tests

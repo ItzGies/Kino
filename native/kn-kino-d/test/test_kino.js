@@ -4,6 +4,9 @@
 // ffmpeg, a fake ytdec, and a simulated BMW MediaPlayer that plays the audio files it is given at 10x speed (it reads
 // their length from the MP4, ticks, and stops at a file's end as the car's does).   node test/test_kino.js
 // Needs Node 18+, python3, ffmpeg and ffprobe on PATH.
+// KINO_CAR=8: the same, on a stand-in iDrive 8 (test/id8/fake_car.js) set up as the G-series that played BeeMTube2:
+// the daemon's iDrive 8 sound (audio8/), the way known to play (DynamicMediaPlayerTempMedia, BMW's item, the file
+// where it is, started by position), the same 10x clock and files that end.
 const assert = require('assert');
 const fs = require('fs');
 const os = require('os');
@@ -11,6 +14,8 @@ const path = require('path');
 const net = require('net');
 const http = require('http');
 const cp = require('child_process');
+const CAR8 = process.env.KINO_CAR === '8';
+process.env.MGU_KN_AUDIO = CAR8 ? '8' : '7';
 const ytdjs = require('../ytd.js');
 const kino = require('../kino.js');
 
@@ -94,7 +99,7 @@ setInterval(() => {
     subs.currentItemTime({ elapsed: P.pos, total: P.dur });
     if (P.pos >= P.dur) { P.playing = false; emitState('PLAYER_STATE_STOP'); }
 }, 50).unref();
-const someip = {
+const someip7 = {
     buildProxy: async () => ({
         init: async () => {},
         isAvailable: async () => true,
@@ -120,6 +125,25 @@ const someip = {
     })
 };
 
+// iDrive 8: the stand-in car; its files and seeks kept where the iDrive 7 player keeps them (P), so the checks are the same
+let car8 = null;
+function someip8() {
+    // our app as the car has it installed: its logging id makes the playlist item's id (KNB8 -> B8, the byte the car took)
+    const home = path.join(tmp, 'oap', 'oap_12300', 'source');
+    fs.mkdirSync(home, { recursive: true });
+    fs.writeFileSync(path.join(home, 'package.json'), JSON.stringify({ name: 'kn_kino8', oapAppSettings: JSON.stringify({ loggingId: 'KNB8' }) }));
+    fs.mkdirSync(path.join(tmp, 'oap', 'oap_12300', 'data'), { recursive: true });
+    const { fakeCar } = require('./id8/fake_car.js');
+    car8 = fakeCar({ start: 'pos', hbOk: (hb) => hb === 0, echo: false, listAfterStart: true,
+        idOk: (id, inst) => id.length === 4 && id[1] === 0xb8 && id[0] === { DynamicMediaPlayerMedia: 0, DynamicMediaPlayerTempMedia: 3, DynamicMediaPlayerTempLumMedia: 4 }[inst],
+        speed: SPEED, durOf: (name) => { try { return mp4Ms(name); } catch (e) { return 0; } } });
+    car8.seeks = P.seeks;
+    car8.onFile = (name) => P.files.push({ name: path.basename(name), dur: mp4Ms(name) });
+    Object.defineProperty(P, 'pos', { get: () => car8.pos || 0, set: () => {} });
+    car8.write(srcGen);
+    return car8.sip;
+}
+const someip = CAR8 ? someip8() : someip7;
 function client(sock) {
     return new Promise((resolve) => {
         const c = net.connect(sock, () => resolve(c));
@@ -156,6 +180,9 @@ async function main() {
         someip: someip, srcGen: srcGen, ytdec: path.join(__dirname, 'fake_ytdec.js'), cacheDir: cache, logDir: tmp, sock: path.join(tmp, 'ctl.sock'),
         watchdogMs: 4000, stateDir: stateDir, noSetuid: true, spare: false, resume: false, fetchRetryMs: [], ramDir: null,
         streamAheadMs: 40000, streamBehindMs: 15000, minFreeMb: 1,
+        audio8: CAR8 ? { srcGen: srcGen, oapRoot: path.join(tmp, 'oap'), runDir: path.join(tmp, 'run'), oeDir: path.join(tmp, 'oe'), procDir: path.join(tmp, 'proc'),
+            settleS: 0, known: true, noSetuid: true, playerWaitMs: 30, playerAfterMs: 30, dynWaitMs: 300, dynConnectMs: 300, dynListMs: 60, dynAutoMs: 120,
+            dynStartWaitMs: 160, dynLookMs: 250, sdkGapMs: 0, replayAgainMs: 50 } : undefined,
         fetcher: [PY, '-I', path.join(__dirname, '..', 'kinofetch.py'), '--ffmpeg', FETCH_FF, '--ffprobe', FETCH_FP],
         ytRequest: (m, u, h, b, to) => ytdjs.ytRequest(m, u, h, b, to),
         log: (m) => { logs.push(m); if (process.env.KINO_LOG) console.log('  | ' + m); }

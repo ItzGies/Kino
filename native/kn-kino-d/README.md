@@ -5,8 +5,8 @@ mgu-deploy tool with the video decoder `ytdec` (built in `../ytdec`). yt-dlp, se
 run on the car. A video played is deleted once it stops; a download (since 0.5.0, below) stays until removed and plays
 with no network.
 
-The iDrive 7 sound (MediaPlayer, below) lives in `audio7.js` since 0.1.9; `ytd.js` loads it. An iDrive 8 sound module
-will sit beside it (docs/IDRIVE8.md).
+The iDrive 7 sound (MediaPlayer, below) lives in `audio7.js` since 0.1.9; `ytd.js` loads it. On iDrive 8 (MainApp-21) `ytd.js`
+loads `audio8/` instead: BeeMTube2's sound behind the same interface (docs/IDRIVE8.md).
 
 - audio: BMW MediaPlayer over SOME/IP (`/usr/lib/someip.node`), source 1046 → sink 1024,
   `playFile` on `cache/<id>/audio.m4a`. The two services' descriptions (`CommandControl` for the connection,

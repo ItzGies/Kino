@@ -25,7 +25,7 @@ const MEDIA_FILES = ['audio.m4a', 'index.bin', 'video.h264'];
 const VIDEO_DIR_MODE = 0o711;
 // thumb.rgba length -> [w, h]: 160x90 in caches from older proxies, 320x180 since 0.1.6
 const THUMB_SIZES = { 57600: [160, 90], 230400: [320, 180] };
-const VERSION = '0.1.9';   // component.json's (test_ytd.js checks): sent with a log report
+const VERSION = '0.1.10';   // component.json's (test_ytd.js checks): sent with a log report
 // the day this build was released (UTC), bumped with VERSION at each release (tools/release.py refuses one in the
 // future). A head unit clock before it is provably wrong: only then does TLS skip the certificate dates (certTime)
 const BUILT = '2026-12-22';
@@ -1012,9 +1012,11 @@ Account.prototype.close = function () {
 };
 
 // ---------------------------------------------------------------- audio: the car's sound
-// iDrive 7: BMW MediaPlayer (audio7.js). iDrive 8 gets its own module, picked here at start (docs/IDRIVE8.md).
+// iDrive 7: BMW MediaPlayer (audio7.js). iDrive 8 (MainApp-21: /usr/lib/oap-mainapp21): BeeMTube2's sound behind the
+// same interface (audio8/), loaded only there. MGU_KN_AUDIO=7|8 picks one (the tests).
 const audio7 = require('./audio7.js');
-const Audio = audio7.Audio, someipGen = audio7.someipGen;
+const ID8 = process.env.MGU_KN_AUDIO ? process.env.MGU_KN_AUDIO === '8' : fs.existsSync('/usr/lib/oap-mainapp21');
+const Audio = ID8 ? require('./audio8/index.js').Audio : audio7.Audio, someipGen = audio7.someipGen;
 
 // ---------------------------------------------------------------- log reports: what leaves the car (send_logs)
 // text -> the same text with nothing that names the account, the car, the user or what was watched. k: what the daemon
@@ -2928,6 +2930,8 @@ Daemon.prototype.startAudio = async function (file, gen) {
 Daemon.prototype.onFullAudio = function () {
     this.fullReady = true;
     if (!this.head || !this.ticking || this.switching) return undefined; // not playing yet: play() picks it
+    // a restart on a new connection in flight (a roll after a seek, a resume): replayAt switches when it is done
+    if (this.replayingNow()) return undefined;
     if (this.paused) {
         this.stoppedAt = this.elapsed;
         this.head = null;
@@ -3363,6 +3367,12 @@ Daemon.prototype.replayAt = async function (why) {
     const me = { gen: this.gen };
     this.replaying = me;
     try { await this.replayFile(why, me); } finally { if (this.replaying === me) this.replaying = null; }
+    // audio.m4a came while the file restarted (onFullAudio waits for that): switch to it now
+    if (me.gen === this.gen && this.fullReady && this.head && this.state === 'playing' && !this.paused) {
+        this.log('audio: audio.m4a came during the restart: switching to it');
+        return this.onFullAudio();
+    }
+    return undefined;
 };
 Daemon.prototype.replayingNow = function () { return !!this.replaying && this.replaying.gen === this.gen; };
 Daemon.prototype.replayFile = async function (why, me) {

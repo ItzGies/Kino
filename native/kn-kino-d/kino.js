@@ -807,6 +807,13 @@ function install(Daemon, Account, h) {
         this.settle = { ms: target, until: Date.now() + 3000 };
         if (this.paused) await this.hold(target);
         this.checkBuffering();
+        // the whole audio.m4a came while this roll switched (onFullAudio returns then): switch to it now, else the
+        // player runs past this roll's end and waits for a switch nothing asks for (iDrive 8, where a roll is a new
+        // playlist and takes a moment; possible on a slow iDrive 7 too)
+        if (this.fullReady && this.head && !this.paused) {
+            this.log('audio: audio.m4a came during the roll: switching to it');
+            return this.onFullAudio();
+        }
         return undefined;
     };
     const startAudio = P.startAudio;
