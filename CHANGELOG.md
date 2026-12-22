@@ -181,3 +181,12 @@ First version, forked from RideTube (app 0.7.4, jap-ridetube-d 0.5.15; its histo
   screens); `screenShot()` draws the whole screen with the HMI around it.
 - iDrive 7: every tap target of Movies, Series, an episode list and the Library at the same place as in 0.5.2 (71
   compared); `test_kino_ui.js` passes. Nothing to see change there.
+
+## App 0.5.4: Kino's mark in the player's corner
+
+- The player (and the podcast view) drew a clapperboard in the HMI's home button corner on iDrive 7: RideTube put
+  its Home tab's icon there, and Kino's first tab (Movies) has a clapperboard. It is Kino's mark now; a tap there
+  still goes to the car's home screen.
+- iDrive 8 has no HMI column at the left: the home and back stand-ins are no longer drawn there (they showed as a
+  clapperboard over the player's own back button and a stray arrow).
+- Other car: both (one change for each).

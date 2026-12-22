@@ -2366,12 +2366,14 @@ mgu.run({
             paneMemo = { k: key, lines: out, anchor };
             return out;
         }
-        // the HMI's home and back arrow column: its taps stay the HMI's, but no black hole over the video;
-        // the same two icons where the HMI has them (screen px), on the scrim
+        // the HMI's home and back arrow column (iDrive 7): its taps stay the HMI's, but no black hole over the video;
+        // icons where the HMI has them (screen px), on the scrim: Kino's mark at the home button (a tap there goes to
+        // the car's home screen, as ever), the back arrow. iDrive 8 has no such column: nothing drawn.
         function hmiIcons(cv) {
+            if (ID8 || !HMI.left) return;
             cv.xf(1, 0, 0);
             cv.circle(44, 42, 30, '#00000099');
-            RAIL[1][2](cv, 44, 44, '#ffffff', '#1a1a1a');
+            logo(cv, 44, 42, 34);
             cv.circle(52, 398, 30, '#00000099');
             cv.polyline([[60, 384], [46, 398], [60, 412]], 5, '#ffffff');
             cv.xf();
