@@ -1828,7 +1828,8 @@ Daemon.prototype.onLine = function (line) {
     case 'playlists': return this.account.playlists();
     case 'playlist': return this.account.playlist(m.id);
     case 'send_logs': return this.sendLogs(m.app);
-    case 'hello': return this.hello(m);
+    // (iDrive 8: the app is up, so the car's app manager has done its start: the sound may be asked for - audio8)
+    case 'hello': if (this.audio.appSeen) this.audio.appSeen(); return this.hello(m);
     case 'health': return this.health();
     case 'related': return this.related(m.id);
     case 'comments': return this.comments(m.id, m.sort);
