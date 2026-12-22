@@ -10,6 +10,9 @@ RideTube itself is GPL-3.0-or-later (LICENSE). The parts below come from others.
    test_keyboard.js, test_mgu8.js, test_node8.js) come from BeeMTube2 by Waliworld
    (github.com/waliworld/iDrive8-RideTube), under the same MIT licence; adapted for Kino in 2026-12.
 
+   kn-kino-d's iDrive 8 sound (native/kn-kino-d/audio8/: audio.js from jap-ridetube-d 8.0.0's ytd.js, sound.js,
+   sdkread.js) and its tests (native/kn-kino-d/test/id8/) also come from BeeMTube2, under GPL-3.0-or-later as Kino.
+
 
     MIT License
     
