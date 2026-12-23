@@ -42,7 +42,9 @@ const argOf = (n) => (args.indexOf(n) >= 0 ? args[args.indexOf(n) + 1] : undefin
 const stream = args.indexOf('--stream') >= 0, videoOnly = args.indexOf('--video-only') >= 0;
 const start = mode(), withHead = (start === 'head' || start === 'hold') && !videoOnly, spill = stream && start === 'spill';
 const fromMs = spill ? 0 : Number(argOf('--start-ms')) || 0;   // a spill fetches the whole video, from 0
-fs.writeFileSync(ctl + '.log', JSON.stringify({ argv: [ctl].concat(args), served: served, env: Object.keys(process.env), cwd: process.cwd(), uid: process.getuid(), pid: process.pid }));
+// (Kino: written whole - a temp file renamed - so a test reading it meanwhile never gets half of it)
+fs.writeFileSync(ctl + '.log.' + process.pid, JSON.stringify({ argv: [ctl].concat(args), served: served, env: Object.keys(process.env), cwd: process.cwd(), uid: process.getuid(), pid: process.pid }));
+fs.renameSync(ctl + '.log.' + process.pid, ctl + '.log');
 fs.writeFileSync(ctl + '.stdin', '');
 const ram = stream && !spill && start !== 'flashwin' ? argOf('--video-dir') : undefined;
 const vdir = !stream || spill ? dir : ram || path.join(dir, 'win');
