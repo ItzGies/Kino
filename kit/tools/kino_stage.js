@@ -18,13 +18,34 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 // one raw frame from ffmpeg (some lavfi sources end with status 255 after the frame: the bytes are what counts)
 const raw = (args, n) => { let b; try { b = cp.execFileSync('ffmpeg', args, { maxBuffer: 64 << 20 }); } catch (e) { b = e.stdout || Buffer.alloc(0); } if (b.length < n) throw new Error('ffmpeg gave ' + b.length + ' bytes'); return b.slice(0, n); };
 
+
+// (KINO_STAGE_ART=scenes: calm flat landscapes instead of test patterns - for the README's screenshots)
+const PALS = [['#1d2b53', '#ff6a3d', '#ffd166'], ['#0b3d3a', '#43d3c0', '#f4f1de'], ['#2b1055', '#d53369', '#ffb88c'], ['#0f2027', '#2c5364', '#a8e6cf'],
+    ['#3a1c71', '#d76d77', '#ffaf7b'], ['#102a43', '#4a90d9', '#e0f2ff'], ['#2d1b2e', '#b0413e', '#f6c177'], ['#13293d', '#2a9d8f', '#e9c46a']];
+const hex = (s) => [1, 3, 5].map((k) => parseInt(s.slice(k, k + 2), 16));
+const mix = (a, b, f) => a.map((v, k) => v + (b[k] - v) * f);
+function scene(w, h, i) {
+    const P = PALS[i % PALS.length].map(hex), b = Buffer.alloc(w * h * 4), sx = 0.25 + ((i * 37) % 50) / 100, sy = 0.3 + ((i * 13) % 20) / 100, sr = 0.11 + (i % 3) * 0.03;
+    const ridge = (x, l) => h * (0.52 + l * 0.14) + h * 0.06 * Math.sin(x / w * (3 + l) * Math.PI + i * 1.7 + l) + h * 0.03 * Math.sin(x / w * (9 + 2 * l) * Math.PI + i + l * 2);
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+        const f = y / h; let c = f < 0.6 ? mix(P[0], P[1], Math.pow(f / 0.6, 1.3)) : P[1];
+        const d = Math.hypot(x / w - sx, (y / h - sy) * h / w) / sr;
+        if (d < 1) c = mix(c, P[2], Math.min(1, (1 - d) * 6)); else if (d < 2.2) c = mix(c, P[2], 0.18 * (2.2 - d) / 1.2);
+        for (let l = 0; l < 3; l++) if (y > ridge(x, l)) c = mix(P[0], [8, 10, 18], 0.15 + l * 0.32);
+        const o = (y * w + x) * 4; b[o] = c[0]; b[o + 1] = c[1]; b[o + 2] = c[2]; b[o + 3] = 255;
+    }
+    return b.toString('base64');
+}
+const ART = process.env.KINO_STAGE_ART === 'scenes';
 // demo pictures: 320x180 RGBA from ffmpeg's test sources, each its own colours
 function picture(i) {
+    if (ART) return scene(320, 180, i + 3);
     const srcs = ['mandelbrot=size=320x180:start_scale=' + (2 + i * 0.3), 'gradients=size=320x180:seed=' + (i + 3), 'cellauto=size=320x180:rule=' + (18 + i * 7), 'life=size=320x180:seed=' + i + ':mold=10:life_color=#ff8844:death_color=#112244'];
     return raw(['-v', 'error', '-f', 'lavfi', '-i', srcs[i % srcs.length], '-frames:v', '1', '-vf', 'format=rgba', '-f', 'rawvideo', '-'], 320 * 180 * 4).toString('base64');
 }
 // demo posters: 200x300, a colour wash with a pattern, each its own
 function poster(i) {
+    if (ART) return scene(200, 300, i);
     const srcs = ['gradients=size=200x300:seed=' + (i * 5 + 1) + ':c0=0x1d2b53:c1=0xff6a3d', 'mandelbrot=size=200x300:start_scale=' + (1.4 + i * 0.25), 'gradients=size=200x300:seed=' + (i + 9) + ':c0=0x0b3d3a:c1=0x43d3c0', 'cellauto=size=200x300:rule=' + (30 + i * 5)];
     return raw(['-v', 'error', '-f', 'lavfi', '-i', srcs[i % srcs.length], '-frames:v', '1', '-vf', 'format=rgba', '-f', 'rawvideo', '-'], 200 * 300 * 4).toString('base64');
 }
@@ -167,4 +188,4 @@ async function stage() {
     };
     return { hu, disp, d, send, tube, tsend, frame, tap, shot, screenShot, ID8, keys: () => (disp.pageTargets || []).map((x) => x.key), speed: (v) => { speed = v; }, id, MOVIES, SHOWS, sleep };
 }
-module.exports = { stage };
+module.exports = { stage, scene };
