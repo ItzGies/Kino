@@ -49,6 +49,11 @@
       "path": "native/kn-kino-d"
     },
     {
+      "id": "kn-tube-d",
+      "kind": "tool",
+      "path": "native/kn-tube-d"
+    },
+    {
       "id": "kn-ffmpeg",
       "kind": "tool",
       "path": "native/kn-ffmpeg"

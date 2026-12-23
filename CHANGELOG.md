@@ -265,3 +265,14 @@ First version, forked from RideTube (app 0.7.4, jap-ridetube-d 0.5.15; its histo
 - The featured title turns through the first shelf's top five every 8 s while the page is at its top and the
   featured title is not the focused one; the next one's picture is asked ahead. Both cars.
 - Not done: "Ends at" in the player. The head unit's clock runs in UTC and Kino has no time zone to show local time.
+
+## kn-tube-d 0.1.0: the YouTube service (step 1 of docs/YOUTUBE.md)
+
+- ItzGies/iDrive8-RideTube's RideTube service (jap-ridetube-d 8.1.0: BeeMTube2 with the fuller search) is in
+  `native/kn-tube-d`, with its AAC decoder `native/ytaud`, under its own name so it can sit beside a RideTube.
+- iDrive 8: its own sound, kept whole (the class kn-kino-d's audio8 came from). iDrive 7: Kino's `audio7.js`, the
+  MediaPlayer code played on the iDrive 7 car, behind `sound7.js` (the fork's class there still has RideTube 0.3.9's).
+- The prebuilt workflow packs yt-dlp's pinned release for the car (ytdlp.pyz), builds ytaud, copies Kino's ytdec and
+  runs the service's tests with both sound classes; listed in mgu-repo.json, needed by nothing yet (step 3 adds the
+  app's YouTube mode). `tools/tube_diff.py` shows what the fork changed since the copy.
+

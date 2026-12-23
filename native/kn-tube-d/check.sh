@@ -5,5 +5,5 @@
 set -eu
 d=$(cd "$(dirname "$0")" && pwd)
 /var/opt/mgu-python/current/bin/python3 -I -c "import sys;sys.path.insert(0,'$d/ytdlp.pyz');import yt_dlp,yt_dlp_ejs;import ast;ast.parse(open('$d/ytalsa.py').read())"
-/usr/bin/node -e "require('$d/ytd.js');require('$d/sound.js');require('$d/sdkread.js')"
+/usr/bin/node -e "require('$d/ytd.js');require('$d/sound.js');require('$d/sdkread.js');require('$d/sound7.js')"
 exec /var/opt/jap-node22/current/bin/node -e "require('$d/vendor/jpeg-js/decoder.js');require('$d/thumb.js')"

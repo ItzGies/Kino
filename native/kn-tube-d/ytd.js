@@ -1,8 +1,8 @@
 'use strict';
 // SPDX-License-Identifier: GPL-3.0-or-later
-// jap-ridetube-d daemon (RideTube): plays a video on the MGU. Audio goes through BMW's
+// kn-tube-d daemon (RideTube): plays a video on the MGU. Audio goes through BMW's
 // MediaPlayer over SOME/IP, video through
-// ytdec, paced by the MediaPlayer clock. The app talks to it on /run/jap-ridetube-d/ctl.sock (JSON
+// ytdec, paced by the MediaPlayer clock. The app talks to it on /run/kn-tube-d/ctl.sock (JSON
 // lines; README.md has the protocol). Node 8: no ?. / ?? / catch without binding.
 // 0.1.6: feed{which, items, shelves:[{title, items}]}, items carry meta (the tile's second line).
 // The car fetches (ytfetch.py), searches (InnerTube) and makes thumbs (thumb.js) itself, all as the fetch uid; playback starts while the video is still being fetched.
@@ -18,7 +18,7 @@ const readline = require('readline');
 const proxy = require('./proxy.js');
 
 // this service's version (component.json's: test_ytd.js checks they agree), told to the app with the diagnostics
-const VERSION = '8.1.0';   // (the iDrive 8 line: upstream's service has the same id and its own 0.x numbers)
+const VERSION = '0.1.0';   // component.json's; from ItzGies/iDrive8-RideTube's jap-ridetube-d 8.1.0 (its own numbers)
 const ID_RE = /^[A-Za-z0-9_-]{11}$/;
 const isVid = (id) => typeof id === 'string' && ID_RE.test(id);   // (String(['x...']) would pass ID_RE, then break path.join)
 // the audio route on iDrive 7 (measured on the car); state/audio.json overrides them (see Audio.init)
@@ -34,7 +34,7 @@ const VIDEO_DIR_MODE = 0o711;
 const THUMB_SIZES = { 57600: [160, 90], 230400: [320, 180] };
 // the day this build was released (UTC), bumped with VERSION at each release (tools/release.py refuses one in the
 // future). A head unit clock before it is provably wrong: only then does TLS skip the certificate dates (certTime)
-const BUILT = '2026-11-26';
+const BUILT = '2026-12-23';
 // what `hello` says this build answers for real. The frozen names: health, related, hist (feed hist|liked), ytdlp,
 // remote, proxy, stream, download (library, download, remove, auto_download). A package adds its name here (through the integrator) once its command works
 const CAPS = ['related', 'hist', 'health', 'remote', 'ytdlp', 'download', 'proxy', 'loop', 'more'];
@@ -50,19 +50,19 @@ function defaults() {
         someip: env.MGU_YT_SOMEIP || '/usr/lib/someip.node',
         srcGen: env.MGU_YT_SRCGEN || null,     // one folder (tests); null: the first of srcGens that has the file
         srcGens: SRC_GENS,
-        audioConf: env.MGU_YT_AUDIO || '/var/opt/jap-ridetube-d/state/audio.json',
+        audioConf: env.MGU_YT_AUDIO || '/var/opt/kn-tube-d/state/audio.json',
         ytdec: env.MGU_YT_YTDEC || path.join(here, 'ytdec'),
-        cacheDir: env.MGU_YT_CACHE || '/var/opt/jap-ridetube-d/cache',
-        logDir: env.MGU_YT_LOGDIR || '/var/opt/jap-ridetube-d/log',
-        sock: env.MGU_YT_SOCK || '/run/jap-ridetube-d/ctl.sock',
+        cacheDir: env.MGU_YT_CACHE || '/var/opt/kn-tube-d/cache',
+        logDir: env.MGU_YT_LOGDIR || '/var/opt/kn-tube-d/log',
+        sock: env.MGU_YT_SOCK || '/run/kn-tube-d/ctl.sock',
         sockGid: 12202, // tm_oap_app
-        accountFile: env.MGU_YT_ACCOUNT || '/var/opt/jap-ridetube-d/state/account.json',
+        accountFile: env.MGU_YT_ACCOUNT || '/var/opt/kn-tube-d/state/account.json',
         reportUrl: env.MGU_YT_REPORT_URL || REPORT_URL,
         reports: false,      // send_logs sends nothing off the car (BeeMTube2)
         reportTimeoutMs: 30000,
         ytRequest: null,     // null: each request in a child as the fetch uid (fetchRequest)
         // the fetch uid's pick (pickFetchUid) and the helper it runs
-        stateDir: env.MGU_YT_STATE || '/var/opt/jap-ridetube-d/state',
+        stateDir: env.MGU_YT_STATE || '/var/opt/kn-tube-d/state',
         etcDir: '/etc',
         oapRoot: '/var/opt/public/oap',
         mgrUid: 12201,       // MainApp's uid: its registry must be owned by it (or root)
@@ -108,7 +108,7 @@ function defaults() {
         // the video at most streamAheadMs past playback and punches it streamBehindMs behind (both cut to ~48 MiB at the
         // format's bitrate); a seek outside the window, or playback streamJumpMs past what is fetched (a dropped link),
         // starts the video's fetch again at that point.
-        ramDir: env.MGU_YT_RAM || '/run/jap-ridetube-media',
+        ramDir: env.MGU_YT_RAM || '/run/kn-tube-media',
         ramCheck: true,      // ramDir must be a tmpfs mount point itself (/proc/mounts), never a folder on /run or /dev/shm; tests turn it off
         streamAheadMs: 120000,
         streamBehindMs: 45000,
@@ -143,21 +143,25 @@ function defaults() {
         // 0.4.8: where the car does not offer iDrive 7's player, a play goes through its dynamic media player, asked as
         // BMW's SDK asks it (since 0.5.0: sound.js's DynRoute). false: never.
         dynamic: true,
-        dynClientId: 'jap_ridetube8',
+        dynClientId: 'kn_kino8',
+        dynClientName: 'Kino',     // (sound.js: the name the car is given with the focus; Kino's service gives the same)
+        appRe: /^kn_kino/,          // (sound.js: our app's package on the car: the Kino app plays YouTube too)
         dynHeartbeatTimer: 10000,  // getAudioFocus's timeOutHeartBeatTimer (its unit is not known: far above our beat either way)
         dynHeartbeatMs: 1500,      // heartBeat(token) this often while we hold the focus
         // 0.5.0: on such a head unit a play works through every way to sound this service knows until one plays, and
         // keeps it (sound.js): the dynamic player with BMW's own way of asking it read from the apps on the car
         // (sdkread.js) and every other likely one, then - direct - the service's own player (ytaud + ytalsa.py) on
         // the car's audio router. id8: the head unit is one (its app manager is MainApp-21).
-        id8: fs.existsSync('/usr/lib/oap-mainapp21'),
+        id8: env.MGU_KN_AUDIO ? env.MGU_KN_AUDIO === '8' : fs.existsSync('/usr/lib/oap-mainapp21'),
+        // Kino: not an iDrive 8 -> Kino's iDrive 7 sound (sound7.js); MGU_KN_AUDIO=7 or 8 picks one (tests)
+        sound7: env.MGU_KN_SOUND7 ? env.MGU_KN_SOUND7 === '1' : env.MGU_KN_AUDIO ? env.MGU_KN_AUDIO === '7' : !fs.existsSync('/usr/lib/oap-mainapp21'),   // (MGU_KN_SOUND7=0: the fork's class on iDrive 7 too, its tests)
         version: VERSION,
         direct: true,
         ytaud: env.MGU_YT_YTAUD || path.join(here, 'ytaud'),
         alsaCmd: ['/var/opt/mgu-python/current/bin/python3', '-I', path.join(here, 'ytalsa.py')],
         dynBudgetMs: 150000,       // the first dynamic instance's whole search for the way it plays, at most
         dynNextMs: 60000,          // ... and each further instance's
-        runDir: '/run/jap-ridetube-d/media',
+        runDir: '/run/kn-tube-d/media',
         diagFull: false,      // the page's sections a car has already told (the description, the policies, the processes, the files)
         playerWaitMs: 3000,   // at the start, the media player given this long to answer before another is looked for
         probeMs: 3000,        // ... and the players asked for this long
@@ -316,10 +320,10 @@ function pruneCache(cacheDir, keep, protect, log, rm, saved) {
 
 // ---------------------------------------------------------------- the fetch uid
 // mgu-uplink lets out only the uids it lists, never root: every youtube.com request runs in a child
-// as our own "fetch" uid, which the uplink learns from uids.d/jap-ridetube-d (written here, and by the deploy
+// as our own "fetch" uid, which the uplink learns from uids.d/kn-tube-d (written here, and by the deploy
 // tool from state/internet-uids). Picked as mgu-updater's js/uids.js picks its own: the lowest free
 // number above MainApp's app uid ranges, kept in state/uids.json while nothing else holds it.
-const SELF = 'jap-ridetube-d';
+const SELF = 'kn-tube-d';
 const MAX_UID = 60000; // login.defs UID_MAX
 const MAINAPPS = [{ root: '/usr/lib/oap-mainapp', hmi: 'HmiMain3D' }, { root: '/usr/lib/oap-mainapp21', hmi: 'Hmi8' }];
 const lines = (f) => { try { return fs.readFileSync(f, 'utf8').split('\n'); } catch (e) { return []; } };
@@ -2055,7 +2059,9 @@ function Daemon(o) {
     this.thumbN = 0;
     this.timers = [];
     this.ready = new Promise((r) => { this.readyResolve = r; }); // leftover check done
-    this.audio = new Audio(this.opts, {
+    // the car's sound: iDrive 8 this file's Audio (the fork's, kept whole); iDrive 7 Kino's audio7.js (sound7.js)
+    const Sound = this.opts.sound7 && !this.opts.id8 ? require('./sound7.js').Sound7 : Audio;   // (an iDrive 8 never)
+    this.audio = new Sound(this.opts, {
         time: (v) => this.onTime(v),
         state: (v) => this.onPlayerState(v),
         error: (v) => this.onPlaybackError(v),
@@ -2218,7 +2224,7 @@ Daemon.prototype.loadSegments = async function (c) {
         const pre = require('crypto').createHash('sha256').update(c.id).digest('hex').slice(0, 4);
         const url = this.opts.sponsorBlock + pre + '?categories=' + encodeURIComponent(JSON.stringify(this.opts.sbCategories)) + '&actionTypes=' + encodeURIComponent('["skip"]');
         let r;
-        try { r = await this.opts.ytRequest('GET', url, { 'User-Agent': 'jap-ridetube-d (BMW head unit)' }, null, 8000); } catch (e) { this.log('sponsorblock: ' + e.message); return; }
+        try { r = await this.opts.ytRequest('GET', url, { 'User-Agent': 'kn-tube-d (BMW head unit)' }, null, 8000); } catch (e) { this.log('sponsorblock: ' + e.message); return; }
         segs = [];
         if (r.status === 200) {
             let all = [];
@@ -2735,7 +2741,7 @@ async function carMedia(o) {
     (pids || []).forEach((pid) => {
         let cmd;
         try { cmd = fs.readFileSync(path.join(proc, pid, 'cmdline'), 'utf8').replace(/\0+/g, ' ').trim(); } catch (e) { return; }
-        if (!cmd || !/media|player|entertain|audio|gst|oap-mainapp/i.test(cmd) || /jap-ridetube|ytd\.js|ytdec|ytfetch/.test(cmd)) return;
+        if (!cmd || !/media|player|entertain|audio|gst|oap-mainapp/i.test(cmd) || /kn-tube|ytd\.js|ytdec|ytfetch/.test(cmd)) return;
         let uid = '?';
         try { uid = fs.statSync(path.join(proc, pid)).uid; } catch (e) { /* unknown */ }
         const line = uid + ': ' + cmd.slice(0, 150);
@@ -2746,7 +2752,7 @@ async function carMedia(o) {
     (o.unitDirs || ['/usr/lib/systemd/system', '/lib/systemd/system', '/etc/systemd/system']).forEach((d) => {
         let names = [];
         try { names = fs.readdirSync(d); } catch (e) { return; }
-        names.filter((n) => /media|player|entertain|audio/i.test(n) && /\.(service|socket)$/.test(n) && !/jap-ridetube/.test(n)).sort().forEach((n) => { if (units.indexOf(n) < 0) units.push(n); });
+        names.filter((n) => /media|player|entertain|audio/i.test(n) && /\.(service|socket)$/.test(n) && !/kn-tube/.test(n)).sort().forEach((n) => { if (units.indexOf(n) < 0) units.push(n); });
     });
     const shown = units.slice(0, 40);
     let states = [];
@@ -2840,7 +2846,7 @@ Daemon.prototype.scanCode = async function () {
         const end = Date.now() + 180000;
         for (const f of list) {
             if (this.closed || Date.now() > end || c.bytes > (300 << 20)) break;
-            if (/jap_ridetube/.test(f.p)) continue;      // (our own app names what is looked for)
+            if (/kn_kino/.test(f.p)) continue;      // (our own app names what is looked for)
             let text = null;
             try {
                 const st = fs.statSync(f.p);
@@ -2943,7 +2949,7 @@ Daemon.prototype.diagLines = async function () {
     const yn = (v) => (v === null || v === undefined ? 'unknown' : v ? 'yes' : 'NO');
     const js = (v) => { let t; try { t = typeof v === 'string' ? v : JSON.stringify(v); } catch (e) { t = String(v); } return String(t).slice(0, 160); };
     await a.refresh().catch(() => {});
-    out.push('RideTube service ' + VERSION + ' | Node ' + process.version + ' | running ' + Math.round(process.uptime() / 60) + ' min | player: ' + this.state);
+    out.push('Kino YouTube service (RideTube) ' + VERSION + ' | Node ' + process.version + ' | running ' + Math.round(process.uptime() / 60) + ' min | player: ' + this.state);
     // a head unit without iDrive 7's player: what plays, or the whole story of the last search for a way to sound
     const snd = a.sound || (o.id8 && d.ready && d.mp && d.mp.available === false ? a.snd() : null);
     if (snd) {
@@ -3100,7 +3106,7 @@ Daemon.prototype.listen = function () {
 // not an app's: an integer (or all-digit string) inside MainApp's app uid ranges (unchecked while those are unknown),
 // never the fetch uid
 Daemon.prototype.appUid = function () {
-    const f = path.join(this.opts.oapRoot, 'oap_12201', 'data', 'apps', 'jap_ridetube.json');
+    const f = path.join(this.opts.oapRoot, 'oap_12201', 'data', 'apps', 'kn_kino.json');
     const e = this.regOk(f) ? readJson(f) : null;
     const v = e && e.userId;
     const u = typeof v === 'number' || typeof v === 'string' && /^\d+$/.test(v) ? Number(v) : NaN;
@@ -3113,7 +3119,7 @@ Daemon.prototype.okAppUid = function (u) {
 // the last good app uid, kept in state/app-uid.json (root's): a failed registry read keeps it, a restart too
 Daemon.prototype.knownAppUid = function () {
     // iDrive 8: the socket stays as the service confirmed there has it (0660 root:tm_oap_app). The app has another id
-    // there (jap_ridetube8) and MainApp-21's registry has not been read on a car: a wrong uid would lock the app out.
+    // there (kn_kino8) and MainApp-21's registry has not been read on a car: a wrong uid would lock the app out.
     if (this.opts.id8) return null;
     const f = path.join(this.opts.stateDir, 'app-uid.json');
     if (this.lastAppUid === undefined) {
@@ -3146,7 +3152,7 @@ Daemon.prototype.knownAppUid = function () {
 // true when MainApp's apps folder lists fine and has no jap_ridetube.json (a read error is not a removal)
 Daemon.prototype.appRemoved = function () {
     const d = path.join(this.opts.oapRoot, 'oap_12201', 'data', 'apps');
-    try { return this.regOk(d) && fs.readdirSync(d).indexOf('jap_ridetube.json') < 0; }
+    try { return this.regOk(d) && fs.readdirSync(d).indexOf('kn_kino.json') < 0; }
     catch (e) { return false; }
 };
 // every app can write /var/opt/public/oap (group mgu_persist), so one could rename oap_12201 and plant its own
@@ -3697,7 +3703,7 @@ Daemon.prototype.report = function (app, health) {
     const red = (ls) => redactLog(ls.join('\n'), k, salt, this.opts.cacheDir).split('\n');
     const ytdec = tailLines(path.join(this.opts.logDir, 'ytdec.log'), 300);
     const hl = (health || []).map((h) => 'health ' + h.key + ' ' + (h.ok ? 'ok' : 'FAIL') + ' ' + h.text);
-    const log = ['--- ytdec.log, last ' + ytdec.length + ' lines'].concat(ytdec, ['--- jap-ridetube-d ' + VERSION + ', last ' + this.ring.length + ' lines'], this.ring,
+    const log = ['--- ytdec.log, last ' + ytdec.length + ' lines'].concat(ytdec, ['--- kn-tube-d ' + VERSION + ', last ' + this.ring.length + ' lines'], this.ring,
         hl.length ? ['--- health'].concat(hl) : []);
     return { app: /^[\d.]{1,12}$/.test(String(app)) ? String(app) : 'unknown', service: VERSION,
         os: lastBytes(red(lines(path.join(this.opts.etcDir, 'os-release')).slice(0, 5)), OS_MAX).join('\n'),
@@ -3714,7 +3720,7 @@ Daemon.prototype.sendLogs = async function (app) {
         const body = this.report(app, await require('./health.js').run(this, VERSION));
         this.log('logs: sending ' + body.log.length + ' characters');
         const r = await this.opts.ytRequest('POST', String(this.opts.reportUrl).replace(/\/+$/, '') + '/v1/report',
-            { 'User-Agent': 'jap-ridetube-d/' + VERSION }, body, this.opts.reportTimeoutMs);
+            { 'User-Agent': 'kn-tube-d/' + VERSION }, body, this.opts.reportTimeoutMs);
         let id = null;
         try { id = JSON.parse(r.body).id; } catch (e) { /* not JSON */ }
         if (r.status === 200 && /^[A-Za-z0-9]{4,16}$/.test(String(id))) {

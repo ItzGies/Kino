@@ -66,7 +66,7 @@ async function findBundle(o) {
             for (const n of names.slice(0, 6)) {
                 if (Date.now() > end || read > (o.maxBytes || (160 << 20))) return null;
                 const file = path.join(dir, n);
-                if (/jap_ridetube/.test(file)) continue;
+                if (/kn_kino/.test(file)) continue;
                 const text = await readText(file, 24 << 20);
                 if (text === null) continue;
                 read += text.length;

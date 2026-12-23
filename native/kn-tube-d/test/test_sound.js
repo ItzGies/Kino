@@ -785,7 +785,7 @@ async function main() {
         c.evs.length = 0;
         c.send({ cmd: 'diag' });
         const diag = await got((e) => e.ev === 'diag');
-        assert.ok(/^RideTube service /.test(diag.lines[0]) && diag.lines[1] === '# Sound on this car (found by trying)' && /^Kept from the last play that worked: dyn:DynamicMediaPlayerMedia \| item sdk/.test(diag.lines[2]), diag.lines.slice(0, 4).join('\n'));
+        assert.ok(/^Kino YouTube service \(RideTube\) /.test(diag.lines[0]) && diag.lines[1] === '# Sound on this car (found by trying)' && /^Kept from the last play that worked: dyn:DynamicMediaPlayerMedia \| item sdk/.test(diag.lines[2]), diag.lines.slice(0, 4).join('\n'));
         assert.ok(diag.lines.indexOf('# How BMW\'s own code plays a file') > diag.lines.indexOf('# Where the car\'s player may read a file') && diag.lines.indexOf('# Where the car\'s player may read a file') > 2 &&
             diag.lines.indexOf('# Sound') > diag.lines.indexOf('# How BMW\'s own code plays a file') && diag.lines.indexOf('# The car\'s sound devices') < 0, diag.lines.filter((l) => l[0] === '#').join(' | '));
         assert.ok(!diag.lines.some((l) => l === '# How the installed apps play media'));

@@ -1,4 +1,6 @@
 'use strict';
+// (Kino: from BeeMTube2, jap-ridetube-d 8.0.0. Two names are settings here, their defaults BeeMTube2's: o.appRe, the
+// package name of our app on the car, and o.dynClientName, the name the car is given with the audio focus.)
 /**
  * sound.js - the sound on a head unit that does not offer iDrive 7's "OapGenericMedia" player (iDrive 8).
  *
@@ -176,7 +178,7 @@ Expose.prototype.appHome = function () {
     try { names = fs.readdirSync(root).filter((n) => /^oap_\d+$/.test(n)).sort(); } catch (e) { return null; }
     for (const n of names) {
         const pkg = readJson(path.join(root, n, 'source', 'package.json'));
-        if (pkg && /^jap_ridetube/.test(String(pkg.name))) { this.home = path.join(root, n); break; }
+        if (pkg && (this.o.appRe || /^jap_ridetube/).test(String(pkg.name))) { this.home = path.join(root, n); break; }
     }
     return this.home;
 };
@@ -439,7 +441,7 @@ DynRoute.prototype.getFocus = async function (hint) {
     // (BMW's own code passes timer 0 for the three entertainment instances - the car took nothing else - and its
     // heartbeat's time for the others)
     const hbs = uniq([hint && hint.hb, 0, sdk.hb, this.o.dynHeartbeatTimer || 10000, 5000, 3000, 2000, 1000, 500, 30, 10, 5, 3, 2, 1, 60, 15000, 30000, 60000]);
-    const titles = uniq([hint && hint.clientName, 'RideTube', sdk.clientName]);
+    const titles = uniq([hint && hint.clientName, this.o.dynClientName || 'RideTube', sdk.clientName]);
     const combos = [];
     ids.forEach((id) => titles.forEach((t) => hbs.forEach((hb) => combos.push([id, t, hb]))));
     ids.forEach((id) => [id, ''].forEach((t) => hbs.forEach((hb) => { if (titles.indexOf(t) < 0) combos.push([id, t, hb]); })));
@@ -1229,7 +1231,7 @@ Sound.prototype.sdkFacts = function () {
  * read: whether it knows only its own apps is then on the page. */
 Sound.prototype.clientIds = function () {
     if (this.ids) return this.ids;
-    const ids = [this.o.dynClientId || 'jap_ridetube8', 'RideTube'];
+    const ids = [this.o.dynClientId || 'jap_ridetube8', this.o.dynClientName || 'RideTube'];
     try {
         const home = this.expose.appHome();
         if (home) { ids.push(path.basename(home)); ids.push(path.basename(home).replace(/^oap_/, '')); }

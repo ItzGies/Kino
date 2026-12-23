@@ -1,0 +1,58 @@
+# YouTube in Kino
+
+Kino gets a second mode next to Movies & Series: YouTube, in Kino's look, on both cars. The YouTube side is the
+RideTube service of [ItzGies/iDrive8-RideTube](https://github.com/ItzGies/iDrive8-RideTube) (jap-ridetube-d 8.1.0:
+BeeMTube2 plus the fuller search - every result, more as you scroll, a creator's whole channel).
+
+## Shape
+
+- **Two services, one app.** `kn-kino-d` (movies and series) stays as it is. `native/kn-tube-d` is the fork's
+  service under its own name. The Kino app switches between them; its YouTube pages are a file of their own, so the
+  movie pages are not touched.
+- **Not one merged service.** Kino's service left RideTube at 0.5.15 and has moved far from it; the fork's took
+  RideTube's later playback and its own iDrive 8 sound. Merging the two would be weeks of work and would put movie
+  playback at risk.
+- **Its own name** (`kn-tube-d`, `/run/kn-tube-d/ctl.sock`, `/var/opt/kn-tube-d`, `/run/kn-tube-media`), so it can
+  be installed beside a RideTube from the fork's own Store source without the two fighting over one service.
+- **One decoder.** The fork's ytdec is Kino's but for the name of its video channel; kn-tube-d ships Kino's
+  (`mgu-video-kino`), so both services draw on the one video layer the Kino app shows.
+
+## The sound, per car
+
+- **iDrive 8:** the fork's own sound class (ytd.js `Audio`, with sound.js and sdkread.js), kept whole: it plays on the
+  cars tried (an M2 and M3, and the G-series this project measured). It is the same class as kn-kino-d's
+  `audio8/audio.js`. `sound.js` is kn-kino-d's `audio8/sound.js` (the fork's with the app's name and package as
+  settings: `dynClientName: 'Kino'`, `appRe: /^kn_kino/`).
+- **iDrive 7:** the fork kept the MediaPlayer code of RideTube 0.3.9 inside its class; Kino's `audio7.js` is RideTube
+  0.5.15's, played on the iDrive 7 car for months. So on iDrive 7 the service runs `audio7.js` (the same file as
+  kn-kino-d's) behind `sound7.js`, which gives it the methods and fields the fork's daemon calls. Picked when the head
+  unit has no `/usr/lib/oap-mainapp21`; `MGU_KN_AUDIO=7|8` or `MGU_KN_SOUND7=0|1` choose by hand (tests).
+
+## Steps
+
+1. **The service in, both cars** (this branch): copied as it is (2018d27), then renamed; `sound7.js`; tests run with
+   both sound classes; built and committed by the prebuilt workflow (ytdlp.pyz from yt-dlp's pinned release, ytaud,
+   Kino's ytdec); listed in `mgu-repo.json` but needed by nothing yet.
+2. **Only one plays.** Both services use source 1046 to sink 1024 (iDrive 7) or the dynamic player (iDrive 8), the
+   one video layer and the cluster. Before one plays, the other stops and lets go of the sound (each service's start
+   also drops any connection of source 1046 it finds, so a service restarting during the other's play would cut it:
+   the hand-over has to say who plays). On iDrive 8 kn-tube-d waits 150 s after the start before it asks the car
+   for anything, as the fork does; Kino's "until the app connects, 30 s at least" goes there too.
+3. **YouTube pages in the Kino app**: Home, Subscriptions, search with the creators and every result, a channel,
+   Library and playlists, the TV sign-in, in Kino's look (banner, shelves, two-line titles, ticks, spinner, player).
+4. **Cars**: the iDrive 7 car first, then the iDrive 8 car (Store logs and the app's Diagnostics page).
+
+## Keeping in step with the fork
+
+`tools/tube_diff.py <checkout of ItzGies/iDrive8-RideTube>` reads the fork's service with the renames applied and
+prints what differs from `native/kn-tube-d` (Kino's own files left out). After the copy only `ytd.js` (16 lines:
+names, version, the sound pick), `component.json`, `check.sh`, the unit and the test differ. A fork change to its
+`sound.js` goes into `native/kn-kino-d/audio8/sound.js` and is copied to kn-tube-d (one file for both).
+
+## Risks
+
+- Both services playing at once (step 2 is for that).
+- Two services on the car's SOME/IP at an iDrive 8's start (the reason the fork waits): kn-tube-d keeps the wait.
+- YouTube changes: yt-dlp is updated on the car by the service (ytdlpTick), and fixes in the fork have to be taken
+  here too (tube_diff.py).
+- iDrive 7 with the fork's daemon flow is new on a car: its playback flow is RideTube's later one, the sound Kino's.

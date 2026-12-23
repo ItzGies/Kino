@@ -129,7 +129,7 @@ async function main() {
         mk('oap_12201', { 'app.js': 'x'.repeat(5000) });
         mk('oap_12205', { 'app.js': bundle({ idAs: 'array' }), 'runner.js': bundle({}) });
         mk('oap_12209', { 'app.js': bundle({}) });
-        mk('oap_12300', { 'jap_ridetube8.js': bundle({}) });
+        mk('oap_12300', { 'kn_kino8.js': bundle({}) });
         let f = await sdk.findBundle({ oapRoot: root, gapMs: 0 });
         assert.ok(/oap_12205\/source\/javascript\/app\.js$/.test(f.file), f.file);
         f = await sdk.findBundle({ oapRoot: root, prefer: ['oap_12209'], gapMs: 0 });

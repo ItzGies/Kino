@@ -1,10 +1,10 @@
 {
-  "id": "jap-ridetube-d",
+  "id": "kn-tube-d",
   "kind": "tool",
-  "version": "8.1.0",
+  "version": "0.1.0",
   "license": "GPL-3.0-or-later",
-  "title": "RideTube service",
-  "description": "The car side of RideTube, an unofficial client for YouTube: yt-dlp (from its official release, run in mgu-python) fetches as the daemon's own internet uid; search, feeds and thumbnails on the car (jap-node22); audio through the BMW MediaPlayer (iDrive 7), or on iDrive 8 through the way found on the car - the service's own player (ytaud, ytalsa.py) on the audio router's device the car plays, else the car's dynamic media player on the car's audio router; video decoded by ytdec into the mgu-render video layer; TV device sign-in; controlled by the RideTube app over /run/jap-ridetube-d/ctl.sock. iDrive 7 and iDrive 8",
+  "title": "Kino YouTube service",
+  "description": "The car side of Kino's YouTube mode (an unofficial YouTube client): ItzGies/iDrive8-RideTube's RideTube service (jap-ridetube-d 8.1.0) under its own name, so it can sit beside an installed RideTube. yt-dlp (from its official release, run in mgu-python) fetches as the daemon's own internet uid; search, feeds and thumbnails on the car (jap-node22); video decoded by ytdec into the mgu-render video layer; sound on iDrive 7 through the BMW MediaPlayer with Kino's audio7.js, on iDrive 8 through the way RideTube found on the car; TV device sign-in; controlled by the Kino app over /run/kn-tube-d/ctl.sock.",
   "requires": {
     "mgu-deploy": "0.7.0",
     "mgu-python": "1.0.2",
@@ -51,7 +51,7 @@
     },
     {
       "path": "ytdec",
-      "from": "build/ytdec",
+      "from": "prebuilt/ytdec",
       "mode": "0755"
     },
     {
@@ -65,13 +65,28 @@
       "mode": "0644"
     },
     {
+      "path": "audio7.js",
+      "from": "audio7.js",
+      "mode": "0644"
+    },
+    {
+      "path": "sound7.js",
+      "from": "sound7.js",
+      "mode": "0644"
+    },
+    {
+      "path": "oapgen.js",
+      "from": "prebuilt/oapgen.js",
+      "mode": "0644"
+    },
+    {
       "path": "ytalsa.py",
       "from": "ytalsa.py",
       "mode": "0644"
     },
     {
       "path": "ytaud",
-      "from": "build/ytaud",
+      "from": "prebuilt/ytaud",
       "mode": "0755"
     },
     {
@@ -81,7 +96,7 @@
     },
     {
       "path": "ytdlp.pyz",
-      "from": "build/ytdlp.pyz",
+      "from": "prebuilt/ytdlp.pyz",
       "mode": "0644"
     },
     {
@@ -106,12 +121,12 @@
     },
     {
       "path": "LICENSE",
-      "from": "../../LICENSE",
+      "from": "prebuilt/LICENSE",
       "mode": "0644"
     },
     {
       "path": "THIRD_PARTY_LICENSES",
-      "from": "../../THIRD_PARTY_LICENSES",
+      "from": "prebuilt/THIRD_PARTY_LICENSES",
       "mode": "0644"
     }
   ],
@@ -120,13 +135,13 @@
   ],
   "units": [
     {
-      "name": "jap-ridetube-d.service",
-      "from": "systemd/jap-ridetube-d.service"
+      "name": "kn-tube-d.service",
+      "from": "systemd/kn-tube-d.service"
     }
   ],
   "enable": [
     {
-      "unit": "jap-ridetube-d.service",
+      "unit": "kn-tube-d.service",
       "target": "multi-user.target"
     }
   ],
@@ -135,9 +150,9 @@
     "ytaud"
   ],
   "recmgr": [
-    "jap-ridetube-d"
+    "kn-tube-d"
   ],
   "restart": [
-    "jap-ridetube-d.service"
+    "kn-tube-d.service"
   ]
 }

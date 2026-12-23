@@ -50,7 +50,7 @@ const http = require('http');
 const crypto = require('crypto');
 const cp = require('child_process');
 
-const TAG = 'jap-ridetube-d-remote';
+const TAG = 'kn-tube-d-remote';
 const ID_RE = /^[A-Za-z0-9_-]{11}$/;   // ytd.js's ID_RE (root checks again with that one)
 const TOKEN_RE = /^Bearer ([0-9a-f]{32})$/;
 const IFACE_RE = /^[A-Za-z0-9_.-]{1,15}$/;
@@ -63,7 +63,7 @@ const ID_PATHS = ['shorts', 'live', 'embed', 'v'];
 
 function defaults(o) {
     return {
-        remoteSock: '/run/jap-ridetube-d/remote.sock',
+        remoteSock: '/run/kn-tube-d/remote.sock',
         remotePort: 8471,                 // (the Store's phone page has 8470)
         remoteIface: 'wlan_bridge',       // the car's own hotspot
         remoteMs: 60 * 60000,             // off by itself this long after it was turned on or last used

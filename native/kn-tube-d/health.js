@@ -1,6 +1,6 @@
 'use strict';
 // SPDX-License-Identifier: GPL-3.0-or-later
-// jap-ridetube-d health (WP4): what the service, the car and the network look like, one line per key, for the app's
+// kn-tube-d health (WP4): what the service, the car and the network look like, one line per key, for the app's
 // health page ({"cmd":"health"}) and for a log report (send_logs). Every probe runs at once under its own timeout: one
 // that fails or hangs never holds the others, and the whole run ends within the budget. run() never rejects: ytd.js's
 // guard() would take a rejection for a fault and stop playback. Loaded by ytd.js, so Node 8: no ?. / ?? / catch {}.
@@ -93,7 +93,7 @@ function probes(d, version, ms, budget) {
     const o = d.opts;
     return [
         [['service', 'node'], function (put) {
-            put('service', true, 'jap-ridetube-d ' + version);
+            put('service', true, 'kn-tube-d ' + version);
             put('node', Number(process.versions.node.split('.')[0]) >= 8, 'Node ' + process.version + ' runs the service');
         }],
         [['node22'], function (put) {

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""jap-ridetube-d on-car fetcher: yt-dlp (from ytdlp.pyz) + streaming fMP4 -> Annex-B and WebM -> VP9 frames, MGYI demuxers.
+"""kn-tube-d on-car fetcher: yt-dlp (from ytdlp.pyz) + streaming fMP4 -> Annex-B and WebM -> VP9 frames, MGYI demuxers.
 
   ytfetch.py fetch <id> <dir> --cache-dir <d> [--height 720] [--avc1] [--node P] [--lease P] [--pyz P]
   ytfetch.py extract <id> <info.json> --cache-dir <d> [...]
@@ -2080,7 +2080,7 @@ def check(a):
     if os.geteuid() == 0:
         uid = a.uid
         if uid is None:
-            with open('/var/opt/jap-ridetube-d/state/uids.json') as f:
+            with open('/var/opt/kn-tube-d/state/uids.json') as f:
                 uid = int(json.load(f)['fetch'])
         if not a.json:
             os.makedirs(work, exist_ok=True)

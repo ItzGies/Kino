@@ -20,6 +20,8 @@ on:
       - kit/tools/oapgen/gen.js
       - native/kn-kino-d/audio7.js
       - native/kn-kino-d/audio8/**
+      - native/kn-tube-d/**
+      - native/ytaud/**
       # the iDrive 8 app (apps/kn_kino8) is made from these
       - apps/kn_kino/**
       - kit/**
@@ -33,12 +35,15 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
       - name: Test tools (the system FFmpeg with libx264 makes the test movies)
         run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg python3 >/dev/null
 
@@ -90,6 +95,30 @@ jobs:
           node test/id8/test_settle.js
           node test/test_proxy.js
 
+      - name: The YouTube service (kn-tube-d) - yt-dlp packed for the car's Python 3.12, ytaud, its tests
+        run: |
+          sudo apt-get install -y -qq libjpeg-turbo-progs file gcc libc6-dev git >/dev/null
+          # one file for both services: iDrive 7's sound and iDrive 8's sound.js (docs/YOUTUBE.md)
+          cmp native/kn-kino-d/audio7.js native/kn-tube-d/audio7.js
+          cmp native/kn-kino-d/audio8/sound.js native/kn-tube-d/sound.js
+          cd native/kn-tube-d
+          sh tools/build_pyz.sh python3.12
+          [ -f vendor/jpeg-js/decoder.js ] || sh tools/vendor_jpeg.sh
+          sh ../ytaud/build.sh "$PWD/build/ytaud"
+          python3.12 -I ../ytaud/test_ytaud.py build/ytaud >/dev/null
+          node test/test_ytd.js                       # iDrive 7: Kino's audio7.js behind sound7.js
+          MGU_KN_SOUND7=0 node test/test_ytd.js       # the fork's own sound class, as its repository tests it
+          node test/test_sdkread.js
+          node test/test_sound.js
+          node test/test_thumb.js
+          python3.12 -I test/test_ytfetch.py
+          python3.12 -I test/test_ytalsa.py >/dev/null
+          node test/test_proxy.js
+          python3.12 -I test/test_proxy.py
+          mkdir -p prebuilt
+          cp build/ytdlp.pyz build/ytaud prebuilt/
+          cp ../kn-kino-d/prebuilt/ytdec prebuilt/ytdec   # the same decoder (its picture goes to mgu-video-kino)
+
       - name: App kit tests
         run: |
           node kit/tools/test_runtime.js
@@ -118,10 +147,12 @@ jobs:
         run: |
           cp kit/tools/oapgen/gen.js native/kn-kino-d/prebuilt/oapgen.js
           cp LICENSE THIRD_PARTY_LICENSES native/kn-kino-d/prebuilt/
+          cp kit/tools/oapgen/gen.js native/kn-tube-d/prebuilt/oapgen.js
+          cp LICENSE THIRD_PARTY_LICENSES native/kn-tube-d/prebuilt/
           git config user.name "kino-prebuilt"
           git config user.email "kino-prebuilt@users.noreply.github.com"
           rm -rf apps/kn_kino8 && cp -a /tmp/kb/apps/kn_kino8 apps/   # the iDrive 8 app as the Store installs it (tools/stage_kino8.py)
-          git add -f native/kn-kino-d/prebuilt native/kn-ffmpeg/prebuilt apps/kn_kino8
+          git add -f native/kn-kino-d/prebuilt native/kn-tube-d/prebuilt native/kn-ffmpeg/prebuilt apps/kn_kino8
           if git diff --cached --quiet; then echo "nothing changed"; exit 0; fi
           git commit -m "prebuilt: ytdec, FFmpeg and the iDrive 8 app from ${GITHUB_SHA::7}"
           git push
