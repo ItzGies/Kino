@@ -75,8 +75,47 @@ async function main() {
         assert.ok(keys().indexOf('r:0:::type') >= 0, keys().slice(0, 12).join(' '));
         assert.ok(!keys().some((k) => /::menu/.test(k)), 'no Menu tile');
     });
+    const pressAction = async (label) => {
+        const card = s.disp.sheet, acts = card.spec.actions();
+        const i = acts.findIndex((a) => a.label === label);
+        assert.ok(i >= 0, label + ' among ' + acts.map((a) => a.label).join(', '));
+        card.focus = i;
+        const r = card.press();
+        if (r === 'close') s.disp.closeSheet();
+        await frame(400);
+    };
+    await t('Settings on the rail: a Kino card (both services, the account, Now playing) with Diagnostics and Settings', async () => {
+        tap('rail:settings'); await frame(400);
+        const card = s.disp.sheet;
+        assert.ok(card && card.spec && card.spec.heading === 'Kino', 'the Kino card');
+        const rows = card.spec.rows();
+        assert.deepStrictEqual(rows.map((r) => r[0]), ['Movies & Series', 'YouTube', 'YouTube account', 'Now playing', 'Version']);
+        assert.strictEqual(rows[1][1], 'v0.1.2', 'the YouTube service running, its version');
+        assert.deepStrictEqual(card.spec.actions().map((a) => a.label), ['Sign out of YouTube', 'Diagnostics', 'Settings']);
+        s.disp.closeSheet(); await frame(300);
+    });
+    await t('Diagnostics: the app\'s line, then each service\'s own lines (asked on opening and on Refresh)', async () => {
+        tap('rail:settings'); await frame(400);
+        d.got.length = 0; tube.got.length = 0;
+        await pressAction('Diagnostics');
+        await frame(400); await frame(400);
+        assert.ok(d.got.some((m) => m.cmd === 'diag') && tube.got.some((m) => m.cmd === 'diag'), 'both asked');
+        const sh = s.disp.sheet;
+        assert.strictEqual(sh.title, 'Diagnostics');
+        const all = sh.spec.lines().join('\n');
+        assert.ok(/^Kino app \d/.test(all), all.slice(0, 200));
+        assert.ok(/# MOVIES & SERIES · kn-kino-d\nConnection: yes \| player: idle\nKino movie service 0\.1\.15/.test(all), all);
+        assert.ok(/# YOUTUBE · kn-tube-d\nConnection: yes \| player: idle\nKino YouTube service \(RideTube\) 0\.1\.2/.test(all), all);
+        d.got.length = 0;
+        const refresh = sh.spec.actions[0];
+        assert.strictEqual(refresh.label, 'Refresh');
+        refresh.run(); await frame(400);
+        assert.ok(d.got.some((m) => m.cmd === 'diag'), 'asked again');
+        s.disp.closeSheet(); await frame(300);
+    });
     await t('Settings on the rail: the settings sheet over the page, without the player\'s Repeat and Zoom', async () => {
         tap('rail:settings'); await frame(400);
+        await pressAction('Settings');
         const sh = s.disp.sheet;
         assert.ok(sh && sh.settings, 'the settings sheet is open');
         const rows = sh.rows().map((r) => r.label).join(' | ');
@@ -162,7 +201,7 @@ async function main() {
         send({ ev: 'state', state: 'idle', pct: null });
         await f2();
         tap('rail:mode'); await f2(); await f2();
-        assert.ok(tube.got.some((m) => m.cmd === 'hello'), 'its own hello');
+        assert.strictEqual(s.hu.settings.get('mode'), 'youtube');
         assert.ok(tube.got.some((m) => m.cmd === 'feed' && m.which === 'home'), 'its Home asked');
         const ks = keys().filter((k) => /^h:/.test(k));
         assert.ok(/^h:0:y0Building/.test(ks[0]), 'the featured video first: ' + ks.slice(0, 3));

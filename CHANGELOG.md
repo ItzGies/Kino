@@ -303,3 +303,12 @@ First version, forked from RideTube (app 0.7.4, jap-ridetube-d 0.5.15; its histo
   film stuck "buffering" at 5.5 s). Now the other service is asked once, at a play's start, together with the stop of
   what played before; seeks and the roll are as in 0.1.12. The tests check that a far seek does not ask again.
 
+## Kino 0.6.1, kn-kino-d 0.1.15: Diagnostics
+
+- Settings (top right) opens a Kino card first: both services (running, their versions), the YouTube account, Now
+  playing, the app's version; buttons Sign in to / Sign out of YouTube, Diagnostics and Settings.
+- Diagnostics: pages of text to read or photograph, no SSH needed - the app's line, then each service's own: the
+  movie service (new `diag` answer) says what plays, when the car's player last ticked, whether the picture decoder
+  runs, the sound connection, the hand-over, the decoder's and its own last log lines (tokens and ids removed as in a
+  log report); the YouTube service its own page. Refresh asks both again.
+

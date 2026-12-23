@@ -251,5 +251,19 @@
   "YouTube is in Kino now: press YouTube at the top right": "YouTube ya está en Kino: pulsa YouTube arriba a la derecha",
   "Home, Subscriptions, Library and Search, in Kino's look": "Inicio, Suscripciones, Biblioteca y Búsqueda, con el aspecto de Kino",
   "Search shows the creators it found, and more results as you scroll": "La búsqueda muestra los creadores encontrados y más resultados al desplazarte",
-  "Only one plays: starting a video stops the other": "Solo se reproduce uno: iniciar un vídeo detiene el otro"
+  "Only one plays: starting a video stops the other": "Solo se reproduce uno: iniciar un vídeo detiene el otro",
+  "Not running": "No se está ejecutando",
+  "Running": "En ejecución",
+  "Nothing": "Nada",
+  "Signed in": "Sesión iniciada",
+  "Not signed in": "Sin sesión",
+  "YouTube account": "Cuenta de YouTube",
+  "Sign out of YouTube": "Cerrar sesión en YouTube",
+  "Press again to sign out": "Pulsa otra vez para cerrar sesión",
+  "Sign in to YouTube": "Iniciar sesión en YouTube",
+  "Diagnostics": "Diagnóstico",
+  "Refresh": "Actualizar",
+  "Kino diagnostics": "Diagnóstico de Kino",
+  "Previous": "Anterior",
+  "Next": "Siguiente"
 }

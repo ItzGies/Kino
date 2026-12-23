@@ -26,7 +26,7 @@ const MEDIA_FILES = ['audio.m4a', 'index.bin', 'video.h264'];
 const VIDEO_DIR_MODE = 0o711;
 // thumb.rgba length -> [w, h]: 160x90 in caches from older proxies, 320x180 since 0.1.6
 const THUMB_SIZES = { 57600: [160, 90], 230400: [320, 180] };
-const VERSION = '0.1.14';   // component.json's (test_ytd.js checks): sent with a log report
+const VERSION = '0.1.15';   // component.json's (test_ytd.js checks): sent with a log report
 // the day this build was released (UTC), bumped with VERSION at each release (tools/release.py refuses one in the
 // future). A head unit clock before it is provably wrong: only then does TLS skip the certificate dates (certTime)
 const BUILT = '2026-12-23';
@@ -1843,6 +1843,7 @@ Daemon.prototype.onLine = function (line) {
     // (iDrive 8: the app is up, so the car's app manager has done its start: the sound may be asked for - audio8)
     case 'hello': if (this.audio.appSeen) this.audio.appSeen(); return this.hello(m);
     case 'health': return this.health();
+    case 'diag': return this.sendDiag();   // (Kino's Diagnostics page: Settings > Diagnostics)
     case 'related': return this.related(m.id);
     case 'comments': return this.comments(m.id, m.sort);
     case 'replies': return this.replies(m.id, m.c, m.sort);
@@ -2701,6 +2702,46 @@ Daemon.prototype.report = function (app, health) {
     return { app: /^[\d.]{1,12}$/.test(String(app)) ? String(app) : 'unknown', service: VERSION,
         os: lastBytes(red(lines(path.join(this.opts.etcDir, 'os-release')).slice(0, 5)), OS_MAX).join('\n'),
         log: lastBytes(red(log), REPORT_MAX).join('\n') };
+};
+// Kino's Diagnostics page (the app's Settings > Diagnostics): what plays, the sound, the hand-over, the picture and the
+// last log lines, as text to read or photograph (no SSH needed). Tokens, addresses and the ids of what was watched go
+// through redactLog as in a log report; titles stay (the page is on the user's own screen).
+Daemon.prototype.diagLines = async function () {
+    const out = [], c = this.cur, a = this.audio;
+    const clock = (ms) => { const s = Math.floor((ms || 0) / 1000); return Math.floor(s / 60) + ':' + ('0' + (s % 60)).slice(-2); };
+    out.push('Kino movie service ' + VERSION + ' (built ' + BUILT + ') | Node ' + process.version + ' | up ' + Math.round(process.uptime()) + ' s' +
+        ' | head unit: ' + (fs.existsSync('/usr/lib/oap-mainapp21') ? 'iDrive 8' : 'iDrive 7'));
+    out.push('# Now');
+    out.push('State: ' + this.state + (this.paused ? ' (paused)' : '') + (c ? ' | ' + (c.title || c.id) : '') +
+        (c ? ' | at ' + clock(this.elapsed) + ' of ' + (this.total ? clock(this.total) : '?') : '') +
+        (c ? ' | sound file: ' + (this.head ? 'first part (audio.head.m4a)' : 'whole (audio.m4a)') + (this.fullReady ? ', whole file ready' : '') : '') +
+        (this.restart ? ' | starting' : '') + (this.switching ? ' | switching files' : ''));
+    if (c) {
+        const sinceTick = this.lastTickAt ? Math.round((Date.now() - this.lastTickAt) / 1000) : null;
+        out.push('Player clock: ' + (sinceTick === null ? 'no tick yet' : 'last tick ' + sinceTick + ' s ago') +
+            ' | picture decoder: ' + (this.child ? 'running' : 'not running') + (this.lastDecoded >= 0 ? ', ' + this.lastDecoded + ' frames decoded, the last ' + Math.round((Date.now() - this.lastProgress) / 1000) + ' s ago' : ''));
+    }
+    out.push('# Sound');
+    out.push('Connection to the car: ' + (a.connId === null || a.connId === undefined ? 'none' : 'id ' + a.connId) + (a.unsupported ? ' | ' + a.unsupported : ''));
+    (Array.isArray(a.diag) ? a.diag : []).forEach((l) => out.push(l));
+    out.push('# Hand-over (YouTube service)');
+    const peerUp = fs.existsSync(this.handover.theirs);
+    let holds = null;
+    if (peerUp) { try { holds = await this.handover.peerHolds(); } catch (e) { holds = null; } }
+    out.push('YouTube service: ' + (!peerUp ? 'not running' : 'running' + (holds === null ? '' : holds ? ', holds the sound now' : ', not playing')));
+    const k = this.known(), salt = crypto.randomBytes(16).toString('hex');
+    const red = (ls) => redactLog(ls.join('\n'), k, salt, this.opts.cacheDir).split('\n');
+    const hhmmss = (l) => l.replace(/^\d{4}-\d\d-\d\dT(\d\d:\d\d:\d\d)\.\d+Z /, '$1 ');
+    const ytdec = tailLines(path.join(this.opts.logDir, 'ytdec.log'), 12);
+    if (ytdec.length) { out.push('# Picture decoder (ytdec.log, the last lines)'); red(ytdec).forEach((l) => out.push(l)); }
+    out.push('# Log (the last lines, UTC)');
+    red(this.ring.slice(-80).map(hhmmss)).forEach((l) => out.push(l));
+    return out;
+};
+Daemon.prototype.sendDiag = async function () {
+    let lines;
+    try { lines = await this.diagLines(); } catch (e) { lines = ['The diagnostics failed: ' + (e && e.message || e)]; }
+    this.emit({ ev: 'diag', version: VERSION, ready: !!(this.audio.cc || this.audio.connId), lines: lines });
 };
 Daemon.prototype.sendLogs = async function (app) {
     if (this.reporting) return undefined;

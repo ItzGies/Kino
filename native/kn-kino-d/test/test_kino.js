@@ -354,6 +354,25 @@ async function main() {
             assert.strictEqual(new Set(l).size, 3, 'three lanes when not playing: ' + l);
         } finally { d.state = was.state; d.paused = was.paused; }
     });
+    await t('diag (Settings > Diagnostics): what plays, the player clock, the sound, the hand-over, the last log lines - no tokens', async () => {
+        c.clear();
+        c.send({ cmd: 'play', id: movie.id, rect: '1280x720', quality: '720' });
+        await c.waitFor((x) => x.ev === 'state' && x.state === 'playing', 30000);
+        await c.waitFor((x) => x.ev === 'time' && x.elapsed > 1500, 15000);
+        c.send({ cmd: 'diag' });
+        const m = await c.waitFor((x) => x.ev === 'diag', 10000);
+        const all = m.lines.join('\n');
+        assert.strictEqual(m.version, JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'component.json'), 'utf8')).version);
+        assert.ok(/^Kino movie service \d+\.\d+\.\d+ \(built [\d-]+\) \| Node v/.test(m.lines[0]), m.lines[0]);
+        assert.ok(/# Now\nState: playing \| .+ \| at \d+:\d\d of \d+:\d\d/.test(all), all);
+        assert.ok(/Player clock: last tick \d+ s ago \| picture decoder: running/.test(all), all);
+        assert.ok(/# Sound\nConnection to the car: id /.test(all), all);
+        assert.ok(/# Hand-over \(YouTube service\)\nYouTube service: not running/.test(all), all);
+        assert.ok(/# Log \(the last lines, UTC\)\n\d\d:\d\d:\d\d /.test(all), all);
+        assert.ok(all.indexOf(movie.id) < 0, 'the id of what plays is not on the page (redacted as in a report)');
+        c.send({ cmd: 'stop' });
+        await c.waitFor((x) => x.ev === 'state' && x.state === 'idle', 10000);
+    });
     await t('hand-over (docs/YOUTUBE.md): the YouTube service is told to stop before the car gets a file; told by it, the film stops and lets go; its connection is no leftover', async () => {
         const { Handover } = require('../handover.js');
         let holds = true;

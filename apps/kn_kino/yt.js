@@ -128,6 +128,7 @@ class Model {
         this.found = [];
         this.paging = page();
         this.ups = null;             // {id, title, items, paging, loading, error, t}
+        this.diag = null;            // the service's Diagnostics lines, once asked: {lines, version, ready, t} (askDiag)
         this.results = [];           // [{id,title,channel,duration_s}]
         this.thumbs = {};            // id -> { w, h, buf } (RGBA, 160x90 or 320x180), for ids some list shows
         this.posters = {};           // (Kino) id -> { w: 200, h: 300, buf }: a title's poster (thumb kind poster)
@@ -322,6 +323,9 @@ class Model {
                 this._prune();
             }
             if (f.again && !f.loading) { f.again = false; this.feed(m.which); }
+        } else if (m.ev === 'diag') {                                               // (Settings > Diagnostics)
+            this.diag = { lines: (Array.isArray(m.lines) ? m.lines : []).slice(0, 600).map((l) => String(l).slice(0, 400)),
+                version: typeof m.version === 'string' ? m.version : null, ready: !!m.ready, t: Date.now() };
         } else if (m.ev === 'positions') {
             this.pos = {};
             valid(m.items, 300).forEach((r) => { if (r.total > 0) this.pos[r.id] = r; });
@@ -342,6 +346,7 @@ class Model {
             this.toast = { text: 'Skipped ' + (names[m.category] || 'segment') + ' · ' + clock(m.ms), until: Date.now() + 4000 };
         } else if (m.ev === 'hello') {
             this.caps = Array.isArray(m.caps) ? m.caps.filter((x) => typeof x === 'string') : [];
+            this.service = typeof m.service === 'string' ? m.service.slice(0, 20) : null;   // its version (the Settings card)
             this.ev_clock(m);
             if (this.can('ytdlp')) this.send({ cmd: 'ytdlp', auto: this.ytdlpAuto });   // the setting, once the service says it has it
             if (this.can('proxy')) this.send({ cmd: 'proxy', mode: this.storeProxy ? 'store' : 'off' });
@@ -454,6 +459,8 @@ class Model {
         this._changed();
         return true;
     }
+    /** the service's Diagnostics lines (answered with ev diag) */
+    askDiag() { return this.send({ cmd: 'diag' }); }
     /** the page is near its end: the search's next results */
     moreResults() { return !this.searching && this._more(this.paging, { cmd: 'search_more', q: this.q }); }
     /** the same for a channel's uploads */

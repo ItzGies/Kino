@@ -62,6 +62,7 @@ async function stage() {
                 if (m.cmd === 'thumb' && m.kind === 'poster') { if (!posters[m.id]) posters[m.id] = poster(np++); send({ ev: 'thumb', id: m.id, kind: 'poster', w: 200, h: 300, rgba: posters[m.id] }); continue; }
                 if (m.cmd === 'thumb') { if (!pics[m.id]) pics[m.id] = picture(n++); send({ ev: 'thumb', id: m.id, w: 320, h: 180, rgba: pics[m.id] }); }
                 if (m.cmd === 'auth_status') send({ ev: 'auth', state: 'signed_in' });
+                if (m.cmd === 'diag') send({ ev: 'diag', version: '0.1.15', ready: true, lines: ['Kino movie service 0.1.15 (built 2026-12-23) | Node v8.16.2 | up 120 s | head unit: iDrive 7', '# Now', 'State: idle', '# Sound', 'Connection to the car: none', '# Hand-over (YouTube service)', 'YouTube service: running, not playing', '# Log (the last lines, UTC)', '12:00:00 listening on /run/kn-kino-d/ctl.sock'] });
                 if (m.cmd === 'hello') send({ ev: 'hello', service: '0.1.4', caps: ['kino', 'related', 'remote', 'subs', 'subs_toggle', 'loop'] });
                 // (KINO_STAGE_FEED_MS: the catalogs answer this late - the pages on their way, for the previews)
                 if (m.cmd === 'feed' && process.env.KINO_STAGE_FEED_MS && !m.late) { const late = Object.assign({}, m, { late: true }); setTimeout(() => c.emit('data', JSON.stringify(late) + '\n'), Number(process.env.KINO_STAGE_FEED_MS)); continue; }
@@ -95,7 +96,8 @@ async function stage() {
                 if (m.cmd === 'thumb') { if (!pics[m.id]) pics[m.id] = picture(n++); tsend({ ev: 'thumb', id: m.id, w: 320, h: 180, rgba: pics[m.id] }); }
                 if (m.cmd === 'auth_status') tsend({ ev: 'auth', state: process.env.KINO_STAGE_TUBE_SIGNED_OUT ? 'signed_out' : 'signed_in' });
                 if (m.cmd === 'auth') tsend({ ev: 'auth', state: 'code', code: 'KXMB-QRTW', url: 'https://www.google.com/device', expires: 1800 });
-                if (m.cmd === 'hello') tsend({ ev: 'hello', service: '0.1.1', caps: ['health', 'related', 'hist', 'ytdlp', 'remote', 'proxy', 'download', 'loop', 'more'] });
+                if (m.cmd === 'diag') tsend({ ev: 'diag', version: '0.1.2', ready: true, lines: ['Kino YouTube service (RideTube) 0.1.2 | Node v8.16.2', '# Sound', 'Ready: yes', '# Log (the last lines)', '12:00:01 listening on /run/kn-tube-d/ctl.sock'] });
+                if (m.cmd === 'hello') tsend({ ev: 'hello', service: '0.1.2', caps: ['health', 'related', 'hist', 'ytdlp', 'remote', 'proxy', 'download', 'loop', 'more'] });
                 if (m.cmd === 'feed' && m.which === 'home') tsend({ ev: 'feed', which: 'home', items: vids(0, 8), shelves: [{ title: 'Recommended', items: vids(0, 8) }, { title: 'Trending', items: vids(3, 8) }] });
                 if (m.cmd === 'feed' && m.which === 'subs') tsend({ ev: 'feed', which: 'subs', items: vids(2, 8), shelves: [{ title: 'Latest', items: vids(2, 8) }] });
                 if (m.cmd === 'feed' && ['wl', 'hist', 'liked'].indexOf(m.which) >= 0) tsend({ ev: 'feed', which: m.which, items: vids({ wl: 1, hist: 4, liked: 6 }[m.which], 6), shelves: [] });
