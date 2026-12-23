@@ -347,6 +347,7 @@ class Model {
         } else if (m.ev === 'hello') {
             this.caps = Array.isArray(m.caps) ? m.caps.filter((x) => typeof x === 'string') : [];
             this.service = typeof m.service === 'string' ? m.service.slice(0, 20) : null;   // its version (the Settings card)
+            if (this.soundLevel !== undefined && this.can('sound_level')) this.send({ cmd: 'sound_level', level: this.soundLevel });   // (Kino) Movie sound
             this.ev_clock(m);
             if (this.can('ytdlp')) this.send({ cmd: 'ytdlp', auto: this.ytdlpAuto });   // the setting, once the service says it has it
             if (this.can('proxy')) this.send({ cmd: 'proxy', mode: this.storeProxy ? 'store' : 'off' });
@@ -458,6 +459,11 @@ class Model {
         p.busy = true; p.t = now;
         this._changed();
         return true;
+    }
+    /** (Kino) Movie sound: off, steady, dialogue; now: while a film plays, its sound again with it */
+    setSoundLevel(level, now) {
+        this.soundLevel = String(level || 'off');
+        if (this.connected && this.can('sound_level')) this.send({ cmd: 'sound_level', level: this.soundLevel, now: !!now });
     }
     /** the service's Diagnostics lines (answered with ev diag) */
     askDiag() { return this.send({ cmd: 'diag' }); }

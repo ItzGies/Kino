@@ -314,5 +314,11 @@
   "Denver": "丹佛",
   "Phoenix": "凤凰城",
   "Los Angeles, Vancouver": "洛杉矶、温哥华",
-  "UTC": "UTC"
+  "UTC": "UTC",
+  "Movie sound": "电影声音",
+  "As it is": "原样",
+  "Steady volume (quiet speech up, loud scenes down)": "音量平稳（轻声对白调大，响亮场景调小）",
+  "Steady volume + dialogue boost": "音量平稳 + 对白增强",
+  "Sound only": "仅声音",
+  "Show the video": "显示视频"
 }

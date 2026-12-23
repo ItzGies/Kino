@@ -1,7 +1,7 @@
 {
  "id": "kn_kino8",
  "title": "Kino",
- "version": "0.7.0",
+ "version": "0.8.0",
  "screens": [
   {
    "name": "VIEW",
@@ -244,6 +244,26 @@
     [
      "ru",
      "\u0420\u0443\u0441\u0441\u043a\u0438\u0439"
+    ]
+   ]
+  },
+  {
+   "key": "sound_level",
+   "label": "Movie sound",
+   "type": "choice",
+   "default": "steady",
+   "options": [
+    [
+     "off",
+     "As it is"
+    ],
+    [
+     "steady",
+     "Steady volume (quiet speech up, loud scenes down)"
+    ],
+    [
+     "dialogue",
+     "Steady volume + dialogue boost"
     ]
    ]
   },

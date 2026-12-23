@@ -293,5 +293,11 @@
   "Denver": "덴버",
   "Phoenix": "피닉스",
   "Los Angeles, Vancouver": "로스앤젤레스, 밴쿠버",
-  "UTC": "UTC"
+  "UTC": "UTC",
+  "Movie sound": "영화 사운드",
+  "As it is": "그대로",
+  "Steady volume (quiet speech up, loud scenes down)": "고른 음량 (작은 대사는 크게, 큰 장면은 작게)",
+  "Steady volume + dialogue boost": "고른 음량 + 대사 강조",
+  "Sound only": "소리만",
+  "Show the video": "동영상 보기"
 }

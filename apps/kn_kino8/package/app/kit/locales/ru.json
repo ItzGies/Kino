@@ -292,5 +292,11 @@
   "Denver": "Денвер",
   "Phoenix": "Финикс",
   "Los Angeles, Vancouver": "Лос-Анджелес, Ванкувер",
-  "UTC": "UTC (всемирное время)"
+  "UTC": "UTC (всемирное время)",
+  "Movie sound": "Звук фильмов",
+  "As it is": "Как есть",
+  "Steady volume (quiet speech up, loud scenes down)": "Ровная громкость (тихая речь громче, громкие сцены тише)",
+  "Steady volume + dialogue boost": "Ровная громкость + чёткие диалоги",
+  "Sound only": "Только звук",
+  "Show the video": "Показать видео"
 }
