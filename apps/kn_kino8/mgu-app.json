@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "id": "kn_kino8",
-  "version": "0.6.1",
+  "version": "0.7.0",
   "tree": "package",
   "modules": [
     "src/boot.js"

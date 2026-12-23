@@ -1,7 +1,7 @@
 {
  "id": "kn_kino8",
  "title": "Kino",
- "version": "0.6.1",
+ "version": "0.7.0",
  "screens": [
   {
    "name": "VIEW",
@@ -93,6 +93,78 @@
    ]
   },
   {
+   "key": "timezone",
+   "label": "Time zone (the clock and \"Ends at\")",
+   "type": "choice",
+   "default": "off",
+   "options": [
+    [
+     "off",
+     "Off (no clock)"
+    ],
+    [
+     "london",
+     "London, Dublin, Lisbon"
+    ],
+    [
+     "brussels",
+     "Brussels, Paris, Amsterdam, Berlin"
+    ],
+    [
+     "helsinki",
+     "Helsinki, Athens, Bucharest"
+    ],
+    [
+     "istanbul",
+     "Istanbul, Moscow"
+    ],
+    [
+     "dubai",
+     "Dubai"
+    ],
+    [
+     "india",
+     "India"
+    ],
+    [
+     "singapore",
+     "Singapore, Hong Kong, Perth"
+    ],
+    [
+     "tokyo",
+     "Tokyo, Seoul"
+    ],
+    [
+     "sydney",
+     "Sydney, Melbourne"
+    ],
+    [
+     "newyork",
+     "New York, Toronto"
+    ],
+    [
+     "chicago",
+     "Chicago"
+    ],
+    [
+     "denver",
+     "Denver"
+    ],
+    [
+     "phoenix",
+     "Phoenix"
+    ],
+    [
+     "losangeles",
+     "Los Angeles, Vancouver"
+    ],
+    [
+     "utc",
+     "UTC"
+    ]
+   ]
+  },
+  {
    "key": "fill",
    "label": "Fill the screen (crops the video; off: black side bars)",
    "type": "bool",
@@ -174,6 +246,12 @@
      "\u0420\u0443\u0441\u0441\u043a\u0438\u0439"
     ]
    ]
+  },
+  {
+   "key": "continue_card",
+   "label": "On start: offer to continue what you watched last",
+   "type": "bool",
+   "default": true
   },
   {
    "key": "repeat",

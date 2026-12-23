@@ -7,6 +7,8 @@
 const NOTES = {      // Kino 0.1: the first series (RideTube's notes were about YouTube)
     '0.6': ['YouTube is in Kino now: press YouTube at the top right', 'Home, Subscriptions, Library and Search, in Kino\'s look',
         'Search shows the creators it found, and more results as you scroll', 'Only one plays: starting a video stops the other'],
+    '0.7': ['A clock and "Ends at": set your Time zone in Settings', 'On start, Kino offers to continue what you watched last',
+        'Paused a while: a calm pause screen with the time left', 'YouTube mode has its own red accent'],
 };
 const TITLE = 'What\'s new in Kino {version}';
 
