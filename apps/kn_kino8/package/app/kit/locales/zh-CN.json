@@ -262,5 +262,16 @@
   "Original": "原声",
   "Orig.": "原声",
   "Sound language": "音频语言",
-  "Watched": "已看过"
+  "Watched": "已看过",
+  "Featured": "精选",
+  "All videos": "全部视频",
+  "Liked videos": "顶过的视频",
+  "Movies & Series": "电影和剧集",
+  "Nothing here yet": "这里还没有内容",
+  "Watch later, History, Liked videos and your playlists show here": "稍后观看、历史记录、顶过的视频和你的播放列表会显示在这里",
+  "{count} playlist|{count} playlists": "{count} 个播放列表",
+  "YouTube is in Kino now: press YouTube at the top right": "Kino 现在内置 YouTube：点按右上角的 YouTube",
+  "Home, Subscriptions, Library and Search, in Kino's look": "首页、订阅、媒体库和搜索，采用 Kino 的外观",
+  "Search shows the creators it found, and more results as you scroll": "搜索会显示找到的创作者，滚动时加载更多结果",
+  "Only one plays: starting a video stops the other": "一次只播放一个：开始播放视频会停止另一个"
 }

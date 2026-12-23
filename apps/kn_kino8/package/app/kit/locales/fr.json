@@ -240,5 +240,17 @@
   "Original": "Version originale",
   "Orig.": "VO",
   "Sound language": "Langue audio",
-  "Watched": "Déjà vus"
+  "Watched": "Déjà vus",
+  "Featured": "À la une",
+  "All videos": "Toutes les vidéos",
+  "Liked videos": "Vidéos J'aime",
+  "Channel": "Chaîne",
+  "Movies & Series": "Films & séries",
+  "Nothing here yet": "Rien ici pour l'instant",
+  "Watch later, History, Liked videos and your playlists show here": "À regarder plus tard, Historique, Vidéos J'aime et vos playlists s'affichent ici",
+  "{count} playlist|{count} playlists": "{count} playlist|{count} playlists",
+  "YouTube is in Kino now: press YouTube at the top right": "YouTube est dans Kino : appuyez sur YouTube en haut à droite",
+  "Home, Subscriptions, Library and Search, in Kino's look": "Accueil, Abonnements, Bibliothèque et Recherche, au style de Kino",
+  "Search shows the creators it found, and more results as you scroll": "La recherche montre les créateurs trouvés, et plus de résultats en faisant défiler",
+  "Only one plays: starting a video stops the other": "Une seule lecture à la fois : lancer une vidéo arrête l'autre"
 }
