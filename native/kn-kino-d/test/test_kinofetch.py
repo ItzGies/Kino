@@ -256,13 +256,14 @@ def main():
             ok('-af' not in kf.ffmpeg_cmd(FETCH_FF, 'http://x/m.mkv', {}, 0, 0, 1, False, None, 'steady'), 'no sound asked: no -af')
             ok(not kf.have_filters('/nonexistent/ffmpeg'), 'no FFmpeg there: no filters (the sound as it is)')
             if has:
-                quiet = os.path.join(t, 'quiet.m4a')
-                subprocess.run([FF, '-v', 'error', '-y', '-f', 'lavfi', '-i', 'sine=frequency=440:sample_rate=48000', '-t', '4', '-af', 'volume=0.05', quiet], check=True)
+                # (as the fetcher: a film's AC-3 in Matroska in, AAC in MPEG-TS out - the formats kn-ffmpeg has)
+                quiet = os.path.join(t, 'quiet.mkv')
+                subprocess.run([FF, '-v', 'error', '-y', '-f', 'lavfi', '-i', 'sine=frequency=440:sample_rate=48000', '-t', '4', '-af', 'volume=0.05', '-c:a', 'ac3', '-b:a', '192k', quiet], check=True)
                 outs = {}
                 for lvl in ('', 'steady'):
-                    o = os.path.join(t, 'q-' + (lvl or 'off') + '.m4a')
+                    o = os.path.join(t, 'q-' + (lvl or 'off') + '.ts')
                     af = kf.sound_af(FETCH_FF, lvl)
-                    subprocess.run([FETCH_FF, '-v', 'error', '-y', '-i', quiet] + (['-af', af] if af else []) + ['-c:a', 'aac', '-b:a', '128k', o], check=True)
+                    subprocess.run([FETCH_FF, '-v', 'error', '-y', '-i', quiet] + (['-af', af] if af else []) + ['-c:a', 'aac', '-b:a', '128k', '-ac', '2', '-ar', '48000', '-f', 'mpegts', o], check=True)
                     outs[lvl] = rms_at(o, 2.0)
                 ok(outs['steady'] > outs[''] * 1.8, f'steady: quiet sound brought up ({outs[""]:.4f} -> {outs["steady"]:.4f})')
 
