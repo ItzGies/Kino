@@ -129,6 +129,9 @@ class Model {
         this.paging = page();
         this.ups = null;             // {id, title, items, paging, loading, error, t}
         this.diag = null;            // the service's Diagnostics lines, once asked: {lines, version, ready, t} (askDiag)
+        this.trailers = {};          // (Kino, cap trailer) a title's key -> its trailer's YouTube id, null (none), undefined (asked)
+        this.fresh = null;           // (Kino, cap fresh) New episodes: episodes of series you had caught up on, out since; null: not asked
+        this.usage = null;           // (cap usage) the data the service downloaded: {month, bytes, trip, last}
         this.results = [];           // [{id,title,channel,duration_s}]
         this.thumbs = {};            // id -> { w, h, buf } (RGBA, 160x90 or 320x180), for ids some list shows
         this.posters = {};           // (Kino) id -> { w: 200, h: 300, buf }: a title's poster (thumb kind poster)
@@ -323,6 +326,14 @@ class Model {
                 this._prune();
             }
             if (f.again && !f.loading) { f.again = false; this.feed(m.which); }
+        } else if (m.ev === 'trailer') {                                            // (Kino: the Trailer button)
+            if (typeof m.id === 'string') this.trailers[m.id] = isVid(m.yt) ? m.yt : null;
+        } else if (m.ev === 'fresh') {                                              // (Kino: New episodes)
+            this.fresh = valid(m.items, 20);
+            this.nextEps = valid(m.next, 20);                                         // (each series' next episode: "I have 20 minutes")
+            this._prune();
+        } else if (m.ev === 'usage') {                                              // (the Settings card: data this month)
+            this.usage = { month: String(m.month || ''), bytes: Math.max(0, Number(m.bytes) || 0), trip: Math.max(0, Number(m.trip) || 0), t: Date.now() };
         } else if (m.ev === 'diag') {                                               // (Settings > Diagnostics)
             this.diag = { lines: (Array.isArray(m.lines) ? m.lines : []).slice(0, 600).map((l) => String(l).slice(0, 400)),
                 version: typeof m.version === 'string' ? m.version : null, ready: !!m.ready, t: Date.now() };
@@ -394,7 +405,7 @@ class Model {
         if (this.ups) f.push(this.ups);
         if (this.related) f.push(this.related);
         const askVids = this.ask ? [].concat(...this.ask.turns.map((t) => [].concat(...t.blocks.map((b) => b.videos || [])))) : [];   // (the Ask pane's video cards)
-        return this.results.concat(this.resume, this.library, askVids, ...f.map((x) => x.items || []), ...f.map((x) => [].concat(...(x.shelves || []).map((s) => s.items))));
+        return this.results.concat(this.resume, this.library, this.fresh || [], this.nextEps || [], askVids, ...f.map((x) => x.items || []), ...f.map((x) => [].concat(...(x.shelves || []).map((s) => s.items))));
     }
     /** the videos whose pictures the playlist tiles show */
     _plThumbs() { return ((this.pls && this.pls.items) || []).map((p) => p.thumb).filter(Boolean); }
@@ -467,6 +478,20 @@ class Model {
     }
     /** the service's Diagnostics lines (answered with ev diag) */
     askDiag() { return this.send({ cmd: 'diag' }); }
+    /** (Kino) a title's trailer, asked once (the answer: trailers[id]) */
+    askTrailer(id) {
+        if (!this.can('trailer') || !this.connected || typeof id !== 'string' || id in this.trailers) return undefined;
+        this.trailers[id] = undefined;
+        return this.send({ cmd: 'trailer', id });
+    }
+    /** (Kino) New episodes, asked again at most every 10 minutes unless now */
+    askFresh(now) {
+        if (!this.can('fresh') || !this.connected || (!now && Date.now() - (this.freshAt || 0) < 600000)) return undefined;
+        this.freshAt = Date.now();
+        return this.send({ cmd: 'fresh' });
+    }
+    /** the data this month (cap usage) */
+    askUsage() { return this.can('usage') && this.connected ? this.send({ cmd: 'usage' }) : undefined; }
     /** the page is near its end: the search's next results */
     moreResults() { return !this.searching && this._more(this.paging, { cmd: 'search_more', q: this.q }); }
     /** the same for a channel's uploads */
