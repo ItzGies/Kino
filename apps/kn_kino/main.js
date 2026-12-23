@@ -2100,7 +2100,7 @@ mgu.run({
             cv.fillRect(0, 0, SW, SH, C.bg);
             const x0 = LX + 46, top = 40, ch = model.channel || (model.item(model.id) || {}).channel;
             cv.text('Kino', x0, top + 30, 34, '#ffffff', LITB);
-            const chip = translate('Podcast mode · driving'), cw = cv.textWidth(chip, 22, LIT) + 40;
+            const chip = translate(soundOnlyNow() && !noVideo() ? 'Sound only' : 'Podcast mode · driving'), cw = cv.textWidth(chip, 22, LIT) + 40;
             cv.roundRect(x0 + 170, top, cw, 40, 20, C.ph);
             cv.text(chip, x0 + 170 + cw / 2, top + 28, 22, C.dim, { literal: true, align: 'center' });
             // Repeat: a pill after the chip (pink while on), its target larger than it

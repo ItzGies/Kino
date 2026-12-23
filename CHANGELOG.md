@@ -344,4 +344,4 @@ First version, forked from RideTube (app 0.7.4, jap-ridetube-d 0.5.15; its histo
   Kino); getting episodes onto the car on Wi-Fi beforehand needs that first.
 - YouTube on iDrive 7: the instrument cluster and head-up display list the video playing (kn-kino-d's hudList, given
   to the player before each file). iDrive 8 is left as the fork plays it, until a car shows what its cluster lists.
-
+- 0.9.1: the Sound only view says Sound only (it said "Podcast mode · driving" when parked).
