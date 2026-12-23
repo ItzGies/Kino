@@ -41,8 +41,15 @@ BeeMTube2 plus the fuller search - every result, more as you scroll, a creator's
    drop nothing while the other holds the sound. A service alone (the other not installed) goes on as before.
    iDrive 8: kn-tube-d's start no longer keeps away 150 s when the app has connected: as kn-kino-d, until 30 s of
    uptime then (settleLeft), 150 s without the app.
-3. **YouTube pages in the Kino app**: Home, Subscriptions, search with the creators and every result, a channel,
-   Library and playlists, the TV sign-in, in Kino's look (banner, shelves, two-line titles, ticks, spinner, player).
+3. **YouTube pages in the Kino app** (done: app 0.6.0). The app keeps two connections of the same kind (yt.js
+   Model): one to kn-kino-d, one to kn-tube-d (`/run/kn-tube-d/ctl.sock`). The top bar's switch (YouTube /
+   Movies & Series, kept in the setting `mode`) changes which one the pages draw from; RideTube's pages were still
+   in Kino's app under the movie ones, so YouTube gets them in Kino's look: Home (featured video, shelves),
+   Subscriptions (channels A-Z, search channels, latest), Library (Watch later, History, Liked videos, Playlists),
+   Search (the creators found as a row of channels, then every result, more asked as the page nears its end:
+   cap `more`), a channel (its shelves, then every video, more as it scrolls), the TV sign-in, the player. Movie-only
+   parts stay off for YouTube (Audio language, Next episode; Up next plays the list's next video as RideTube does).
+   Now playing shows while either service plays, and switches to its mode. The Store installs kn-tube-d with the app.
 4. **Cars**: the iDrive 7 car first, then the iDrive 8 car (Store logs and the app's Diagnostics page).
 
 ## Keeping in step with the fork

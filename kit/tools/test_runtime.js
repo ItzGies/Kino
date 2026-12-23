@@ -364,7 +364,7 @@ function rideTubeStrings() {
     // tables drawn through translate / whole: NAMES, SUGGEST, the SponsorBlock names, the log errors, the clock text,
     // the bar and account labels, the logs page's buttons, the rail's own names
     const table = (name) => { const b = src.match(new RegExp('const ' + name + ' = ([\\s\\S]*?);\\n')); if (!b) throw new Error('no ' + name); const r = new RegExp(LIT, 'g'); let x; const v = []; while ((x = r.exec(b[1]))) v.push(un(x[1])); return v; };
-    table('NAMES').filter((s) => /[A-Z]/.test(s[0])).forEach(add);
+    table('KINO_NAMES').concat(table('TUBE_NAMES')).filter((s) => /[A-Z]/.test(s[0])).forEach(add);   // (the two modes' page names)
     table('SUGGEST').forEach(add);
     table('LOGS_ERR').filter((s) => / /.test(s)).forEach(add);
     table('CLOCK_MSG').forEach(add);

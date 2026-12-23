@@ -284,3 +284,14 @@ First version, forked from RideTube (app 0.7.4, jap-ridetube-d 0.5.15; its histo
 - kn-tube-d on iDrive 8: the start waits until the app has connected and the unit has been up 30 s, not 150 s
   (kn-kino-d's 0.1.11 rule).
 
+## Kino 0.6.0: YouTube mode (step 3 of docs/YOUTUBE.md)
+
+- A YouTube switch at the top right: the same pages on the YouTube service (kn-tube-d) - Home with the featured
+  video, Subscriptions with your channels, Library (Watch later, History, Liked videos, Playlists), Search with the
+  creators it found and more results as you scroll, a channel's every video, the TV sign-in. Movies & Series is one
+  press back. Now playing shows while either plays and takes you to it.
+- For YouTube the movie-only buttons are gone (Audio language, Next episode); Up next plays the next video of the list.
+- Fixed (on main since 0.5.4): after a row of posters, wide tiles (Continue watching, episodes) were drawn as tall
+  posters.
+- The Store installs kn-tube-d 0.1.1 and kn-kino-d 0.1.13 with the app (both cars).
+

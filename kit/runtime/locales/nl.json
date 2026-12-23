@@ -239,5 +239,17 @@
   "Original": "Origineel",
   "Orig.": "Orig.",
   "Sound language": "Audiotaal",
-  "Watched": "Bekeken"
+  "Watched": "Bekeken",
+  "Featured": "Uitgelicht",
+  "All videos": "Alle video's",
+  "Liked videos": "Leuk gevonden video's",
+  "Channel": "Kanaal",
+  "Movies & Series": "Films & series",
+  "Nothing here yet": "Hier staat nog niets",
+  "Watch later, History, Liked videos and your playlists show here": "Later bekijken, Geschiedenis, Leuk gevonden video's en je playlists staan hier",
+  "{count} playlist|{count} playlists": "{count} playlist|{count} playlists",
+  "YouTube is in Kino now: press YouTube at the top right": "YouTube zit nu in Kino: druk rechtsboven op YouTube",
+  "Home, Subscriptions, Library and Search, in Kino's look": "Start, Abonnementen, Bibliotheek en Zoeken, in de stijl van Kino",
+  "Search shows the creators it found, and more results as you scroll": "Zoeken toont de gevonden makers, en meer resultaten terwijl je scrolt",
+  "Only one plays: starting a video stops the other": "Er speelt er maar één: een video starten stopt de andere"
 }

@@ -239,5 +239,17 @@
   "Original": "Оригинал",
   "Orig.": "Ориг.",
   "Sound language": "Язык звука",
-  "Watched": "Просмотрено"
+  "Watched": "Просмотрено",
+  "Featured": "Рекомендуем",
+  "All videos": "Все видео",
+  "Liked videos": "Понравившиеся",
+  "Channel": "Канал",
+  "Movies & Series": "Фильмы и сериалы",
+  "Nothing here yet": "Здесь пока ничего нет",
+  "Watch later, History, Liked videos and your playlists show here": "Здесь появятся «Смотреть позже», история, понравившиеся видео и ваши плейлисты",
+  "{count} playlist|{count} playlists": "{count} плейлист|{count} плейлиста|{count} плейлистов",
+  "YouTube is in Kino now: press YouTube at the top right": "YouTube теперь в Kino: нажмите YouTube справа вверху",
+  "Home, Subscriptions, Library and Search, in Kino's look": "Главная, подписки, библиотека и поиск в оформлении Kino",
+  "Search shows the creators it found, and more results as you scroll": "Поиск показывает найденных авторов и подгружает результаты при прокрутке",
+  "Only one plays: starting a video stops the other": "Играет только одно: запуск видео останавливает другое"
 }
