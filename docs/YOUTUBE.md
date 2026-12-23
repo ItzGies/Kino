@@ -35,7 +35,7 @@ BeeMTube2 plus the fuller search - every result, more as you scroll, a creator's
    Kino's ytdec); listed in `mgu-repo.json` but needed by nothing yet.
 2. **Only one plays** (done: kn-kino-d 0.1.13, kn-tube-d 0.1.1). `handover.js`, the same file in both services:
    each listens on `/run/<name>/peer.sock` (root only; the control socket takes one client, the app, and a second
-   would drop it). Before a service gives the car a file it asks the other to yield: the other stops what it plays
+   would drop it). At the start of a play (with the stop of what played before; 0.1.13 asked before each file given to the car, and that wait raced the roll to audio.m4a) a service asks the other to yield: the other stops what it plays
    (its place kept, as for any stop; its app hears idle) and lets go of the sound, then answers; no answer in 8 s
    and it plays anyway, said in the log. The sweeps of source 1046 (at the start, and after a failed disconnect)
    drop nothing while the other holds the sound. A service alone (the other not installed) goes on as before.

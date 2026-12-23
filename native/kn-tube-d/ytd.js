@@ -19,7 +19,7 @@ const readline = require('readline');
 const proxy = require('./proxy.js');
 
 // this service's version (component.json's: test_ytd.js checks they agree), told to the app with the diagnostics
-const VERSION = '0.1.1';   // component.json's; from ItzGies/iDrive8-RideTube's jap-ridetube-d 8.1.0 (its own numbers)
+const VERSION = '0.1.2';   // component.json's; from ItzGies/iDrive8-RideTube's jap-ridetube-d 8.1.0 (its own numbers)
 const ID_RE = /^[A-Za-z0-9_-]{11}$/;
 const isVid = (id) => typeof id === 'string' && ID_RE.test(id);   // (String(['x...']) would pass ID_RE, then break path.join)
 // the audio route on iDrive 7 (measured on the car); state/audio.json overrides them (see Audio.init)
@@ -3865,7 +3865,10 @@ Daemon.prototype.play = async function (id, rect, fill, at, quality, skip, resto
     // no YouTube position on the tile (Continue watching): ask the account's History, 2.5 s at most, meanwhile the stop
     const ask = !restore && this.opts.resume && !(Number(at) > 10000) && this.account.load()
         ? withTimeout(this.account.resumeAt(id), 2500, 'history').catch((e) => { this.log('resume: ' + e.message); return 0; }) : null;
-    await Promise.all([this.stop(null), this.stopDownload()]);   // playing always wins: a download starts again later
+    // Kino: the other service (movies, YouTube) stops and lets go of the sound, here at a play's start with the stop of
+    // what played before - never in startAudio, where a wait between the log line and audio.play opened a race with the
+    // roll to audio.m4a and with seeks (kn-kino-d 0.1.13 on the car: a picture stuck on a frame, no clock)
+    await Promise.all([this.stop(null), this.stopDownload(), this.handover.yieldPeer()]);   // playing always wins: a download starts again later
     if (this.restart !== own) return undefined;   // stopped, or replaced, while the one before stopped
     if (ask) at = await ask;
     if (this.restart !== own) return undefined;
@@ -3976,8 +3979,6 @@ Daemon.prototype.startAudio = async function (file, gen) {
     let size = '?';
     try { size = fs.statSync(file).size; } catch (e) { /* missing: playFile says so */ }
     this.log('audio: ' + path.basename(file) + ' (' + size + ' B) to the player');
-    await this.handover.yieldPeer();   // Kino: the other service stops and lets go of the sound first
-    if (gen !== undefined && gen !== this.gen) throw new Error('stopped during the hand-over');
     // (iDrive 8: asked once, as before - the search for the way to sound there is its own second try)
     if (this.opts.id8 || this.audio.sound) return this.audio.play(file);
     try {

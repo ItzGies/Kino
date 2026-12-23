@@ -295,3 +295,11 @@ First version, forked from RideTube (app 0.7.4, jap-ridetube-d 0.5.15; its histo
   posters.
 - The Store installs kn-tube-d 0.1.1 and kn-kino-d 0.1.13 with the app (both cars).
 
+## kn-kino-d 0.1.14, kn-tube-d 0.1.2: the stuck picture
+
+- 0.1.13 asked the other service to let go of the sound inside startAudio, which also runs on far seeks and at the
+  roll from the first audio chunk to the full file. The wait it added there raced the roll: on the car the picture
+  stuck on a frame (no player clock), a seek showed the frame but did not play on. Seen once on GitHub too (a test
+  film stuck "buffering" at 5.5 s). Now the other service is asked once, at a play's start, together with the stop of
+  what played before; seeks and the roll are as in 0.1.12. The tests check that a far seek does not ask again.
+

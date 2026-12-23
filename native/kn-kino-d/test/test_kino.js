@@ -369,6 +369,12 @@ async function main() {
         assert.deepStrictEqual([yields[0].from, yields[0].files], ['kn-kino-d', 0], 'before the first file went to the car');
         assert.ok(logs.some((l) => /^hand-over: kn-tube-d was playing: stopped, the sound let go/.test(l)), 'said');
         assert.strictEqual(await tube.peerHolds(), true, 'the film holds the sound');
+        // asked once per play: a seek far ahead (the file again from there) and the roll to audio.m4a do not ask again
+        // (0.1.13 asked in startAudio: the wait raced the roll on the car, the picture stuck on a frame)
+        const asked = yields.length;
+        c.send({ cmd: 'seek', ms: 60000 });
+        await c.waitFor((x) => x.ev === 'time' && x.elapsed >= 60000, 20000);
+        assert.strictEqual(yields.length, asked, 'not asked again on a seek');
         // the YouTube service plays: the film stops (idle), the sound let go
         const r = await tube.yieldPeer();
         assert.ok(r && (r.was === 'playing' || r.was === 'paused'), JSON.stringify(r));

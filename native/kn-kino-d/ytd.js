@@ -26,7 +26,7 @@ const MEDIA_FILES = ['audio.m4a', 'index.bin', 'video.h264'];
 const VIDEO_DIR_MODE = 0o711;
 // thumb.rgba length -> [w, h]: 160x90 in caches from older proxies, 320x180 since 0.1.6
 const THUMB_SIZES = { 57600: [160, 90], 230400: [320, 180] };
-const VERSION = '0.1.13';   // component.json's (test_ytd.js checks): sent with a log report
+const VERSION = '0.1.14';   // component.json's (test_ytd.js checks): sent with a log report
 // the day this build was released (UTC), bumped with VERSION at each release (tools/release.py refuses one in the
 // future). A head unit clock before it is provably wrong: only then does TLS skip the certificate dates (certTime)
 const BUILT = '2026-12-23';
@@ -2813,7 +2813,10 @@ Daemon.prototype.play = async function (id, rect, fill, at, quality, skip, resto
     // no YouTube position on the tile (Continue watching): ask the account's History, 2.5 s at most, meanwhile the stop
     const ask = !restore && this.opts.resume && !(Number(at) > 10000) && this.account.load()
         ? withTimeout(this.account.resumeAt(id), 2500, 'history').catch((e) => { this.log('resume: ' + e.message); return 0; }) : null;
-    await Promise.all([this.stop(null), this.stopDownload()]);   // playing always wins: a download starts again later
+    // Kino: the other service (movies, YouTube) stops and lets go of the sound, here at a play's start with the stop of
+    // what played before - never in startAudio, where a wait between the log line and audio.play opened a race with the
+    // roll to audio.m4a and with seeks (kn-kino-d 0.1.13 on the car: a picture stuck on a frame, no clock)
+    await Promise.all([this.stop(null), this.stopDownload(), this.handover.yieldPeer()]);   // playing always wins: a download starts again later
     if (this.restart !== own) return undefined;   // stopped, or replaced, while the one before stopped
     if (ask) at = await ask;
     if (this.restart !== own) return undefined;
@@ -2925,8 +2928,6 @@ Daemon.prototype.startAudio = async function (file, gen) {
     let size = '?';
     try { size = fs.statSync(file).size; } catch (e) { /* missing: playFile says so */ }
     this.log('audio: ' + path.basename(file) + ' (' + size + ' B) to the player');
-    await this.handover.yieldPeer();   // Kino: the other service stops and lets go of the sound first
-    if (gen !== undefined && gen !== this.gen) throw new Error('stopped during the hand-over');
     for (let n = 0; ; n++) {
         try {
             return await this.audio.play(file);
