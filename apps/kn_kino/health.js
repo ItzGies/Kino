@@ -9,7 +9,7 @@
  *   drawHealth(cv)        // from render, mode 'health'
  */
 module.exports = function healthPage(o) {
-    const { model, say, fit, t, C, H, W } = o;   // t: translate; o.message: a sentence with {values}; o.X0 per frame (fill)
+    const { say, fit, t, C, H, W } = o;   // t: translate; o.message: a sentence with {values}; o.X0 per frame (fill)
     const LIT = { literal: true }, LITB = { literal: true, font: 'bold' };
     const GREEN = '#35d07f', GREY = '#5c6380';
     // the service's keys in the order shown (the rows come as each probe ends); others after them, as they came
@@ -25,8 +25,8 @@ module.exports = function healthPage(o) {
     };
     return function drawHealth(cv) {
         const X0 = o.X0, TOP = o.TOP;
-        if (!model.connected) return say(cv, o.OFF, o.OFF2);
-        const h = model.health || { items: [], loading: false };
+        if (!o.model.connected) return say(cv, o.OFF, o.OFF2);
+        const h = o.model.health || { items: [], loading: false };
         const items = h.items.slice();
         // the app's own row, full screen only: can it use the screen's left edge (o.edge: true, false, null = not full screen)
         const edge = o.edge ? o.edge() : null;
@@ -55,7 +55,7 @@ module.exports = function healthPage(o) {
         const label = rows.length || h.error ? t('Run again') : t('Run the check'), bw = Math.max(300, cv.textWidth(label, 30, LITB) + 80), f = o.focus() === 'health:run';
         cv.roundRect(X0, by, bw, btnH, 38, f ? '#ffffff' : C.red);
         cv.text(label, X0 + bw / 2, by + 49, 30, f ? '#0f0f0f' : '#ffffff', { literal: true, font: 'bold', align: 'center' });
-        cv.target(X0, by, bw, btnH, () => model.runHealth(), 'health:run', 38);
+        cv.target(X0, by, bw, btnH, () => o.model.runHealth(), 'health:run', 38);
         return undefined;
     };
 };

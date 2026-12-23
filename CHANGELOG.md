@@ -265,3 +265,33 @@ First version, forked from RideTube (app 0.7.4, jap-ridetube-d 0.5.15; its histo
 - The featured title turns through the first shelf's top five every 8 s while the page is at its top and the
   featured title is not the focused one; the next one's picture is asked ahead. Both cars.
 - Not done: "Ends at" in the player. The head unit's clock runs in UTC and Kino has no time zone to show local time.
+
+## kn-tube-d 0.1.0: the YouTube service (step 1 of docs/YOUTUBE.md)
+
+- ItzGies/iDrive8-RideTube's RideTube service (jap-ridetube-d 8.1.0: BeeMTube2 with the fuller search) is in
+  `native/kn-tube-d`, with its AAC decoder `native/ytaud`, under its own name so it can sit beside a RideTube.
+- iDrive 8: its own sound, kept whole (the class kn-kino-d's audio8 came from). iDrive 7: Kino's `audio7.js`, the
+  MediaPlayer code played on the iDrive 7 car, behind `sound7.js` (the fork's class there still has RideTube 0.3.9's).
+- The prebuilt workflow packs yt-dlp's pinned release for the car (ytdlp.pyz), builds ytaud, copies Kino's ytdec and
+  runs the service's tests with both sound classes; listed in mgu-repo.json, needed by nothing yet (step 3 adds the
+  app's YouTube mode). `tools/tube_diff.py` shows what the fork changed since the copy.
+
+## Only one plays (step 2 of docs/YOUTUBE.md): kn-kino-d 0.1.13, kn-tube-d 0.1.1
+
+- `handover.js` (the same file in both services, checked by the build): before either service gives the car a file,
+  the other stops and lets go of the sound; a start's sweep of old connections leaves the other's alone. Each service
+  has a private socket for this (`/run/<name>/peer.sock`), since the control socket takes only the app.
+- kn-tube-d on iDrive 8: the start waits until the app has connected and the unit has been up 30 s, not 150 s
+  (kn-kino-d's 0.1.11 rule).
+
+## Kino 0.6.0: YouTube mode (step 3 of docs/YOUTUBE.md)
+
+- A YouTube switch at the top right: the same pages on the YouTube service (kn-tube-d) - Home with the featured
+  video, Subscriptions with your channels, Library (Watch later, History, Liked videos, Playlists), Search with the
+  creators it found and more results as you scroll, a channel's every video, the TV sign-in. Movies & Series is one
+  press back. Now playing shows while either plays and takes you to it.
+- For YouTube the movie-only buttons are gone (Audio language, Next episode); Up next plays the next video of the list.
+- Fixed (on main since 0.5.4): after a row of posters, wide tiles (Continue watching, episodes) were drawn as tall
+  posters.
+- The Store installs kn-tube-d 0.1.1 and kn-kino-d 0.1.13 with the app (both cars).
+

@@ -91,3 +91,8 @@ and fetching several pictures at once, taking the CPU from ytdec. To read when S
 
 and `top -b -n 1 | head -20` while it stutters. kn-kino-d 0.1.12 already holds it (one picture at a time while a film plays, no warm-up, nice 10): if the stutter
 stays, look further (the log and top above).
+
+## YouTube mode
+
+Kino is getting a YouTube mode (RideTube's service as kn-tube-d): plan, steps and how it stays in step with
+ItzGies/iDrive8-RideTube in docs/YOUTUBE.md.

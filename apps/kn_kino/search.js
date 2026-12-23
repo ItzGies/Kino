@@ -17,7 +17,9 @@ const fs = require('fs');
 const MAX = 10;
 
 module.exports = function searchPage(o) {
-    const { settings, model, t } = o;
+    const { settings, t } = o;
+    // (o.model: the model the pages draw from now - Kino's YouTube mode swaps it)
+    const M = () => o.model;
     const clean = (a) => (Array.isArray(a) ? a.filter((s) => typeof s === 'string' && s.trim()).slice(0, MAX) : null);
     // first run with this version: the list 0.4 kept in recent.json (data dir), once
     let list = clean(settings.get('recent'));
@@ -44,11 +46,15 @@ module.exports = function searchPage(o) {
         const clr = list.length ? [{ id: '::clear', title: t('Clear recent searches'), glyph: g.X, act: () => { clear(); o.changed(); } }] : [];
         const out = [{ title: t('Search'), items: [type].concat(recents, clr), chan: true }];   // (Kino: Settings is on the rail)
         // the last search: its results, or a line saying what became of it (no row of tiles under it)
-        const q = model.q;
+        const model = M(), q = model.q;
         if (model.searching) out.push({ title: o.message('Searching "{query}"...', { query: q }), items: [] });
         else if (model.searchError) out.push({ title: t('Search: ') + o.whole(model.searchError), sub: t('Try again from Search'), items: [] });
         else if (q && !model.results.length) out.push({ title: o.message('Nothing found for "{query}"', { query: q }), sub: t('Try other words'), items: [] });
-        else if (q) out.push({ title: o.message('Results for “{query}”', { query: q }), items: shown(model.results), grid: true });
+        else if (q) {
+            // (YouTube) the creators the search found, a row of channel tiles, then every result (more as the page scrolls)
+            if (model.found && model.found.length) out.push({ title: t('Channels'), items: model.found, chan: true });   // (a channel row's tile opens it)
+            out.push({ title: o.message('Results for “{query}”', { query: q }), sub: model.paging && model.paging.busy ? t('Loading...') : null, items: shown(model.results), grid: true });
+        }
         return out;
     }
     return { add, clear, sections, list: () => list, MAX };

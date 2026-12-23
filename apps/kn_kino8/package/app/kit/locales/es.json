@@ -239,5 +239,17 @@
   "Original": "Original",
   "Orig.": "Orig.",
   "Sound language": "Idioma del audio",
-  "Watched": "Vistos"
+  "Watched": "Vistos",
+  "Featured": "Destacado",
+  "All videos": "Todos los vídeos",
+  "Liked videos": "Vídeos que me gustan",
+  "Channel": "Canal",
+  "Movies & Series": "Películas y series",
+  "Nothing here yet": "Aún no hay nada aquí",
+  "Watch later, History, Liked videos and your playlists show here": "Ver más tarde, Historial, Vídeos que me gustan y tus listas aparecen aquí",
+  "{count} playlist|{count} playlists": "{count} lista|{count} listas",
+  "YouTube is in Kino now: press YouTube at the top right": "YouTube ya está en Kino: pulsa YouTube arriba a la derecha",
+  "Home, Subscriptions, Library and Search, in Kino's look": "Inicio, Suscripciones, Biblioteca y Búsqueda, con el aspecto de Kino",
+  "Search shows the creators it found, and more results as you scroll": "La búsqueda muestra los creadores encontrados y más resultados al desplazarte",
+  "Only one plays: starting a video stops the other": "Solo se reproduce uno: iniciar un vídeo detiene el otro"
 }

@@ -41,8 +41,11 @@
 const net = require('net');
 
 const SOCKET = '/run/kn-kino-d/ctl.sock';
+const TUBE_SOCKET = '/run/kn-tube-d/ctl.sock';   // (Kino's YouTube mode: the RideTube service, kn-tube-d)
+const RESULTS_MAX = 500;             // (YouTube) a search's results, a channel's uploads, asked as the page scrolls
+const MORE_WAIT = 5000;              // (YouTube) after a next page that failed: not asked again for this long
 const MAX_LINE = 1 << 20;            // a 320x180 thumb is 307 kB of base64; anything far past that is not ours
-const FEEDS = ['home', 'subs', 'wl', 'hist'];          // hist: History (cap hist)
+const FEEDS = ['home', 'subs', 'wl', 'hist', 'liked'];   // hist: History (cap hist); liked: YouTube's Liked videos (kn-tube-d)
 const FEED_MAX = 100;                // a feed's flat list (its pictures: as many as drawn, main.js's pool)
 const MOMENTS_AFTER_MS = 30000;      // the Ask moments of a video with no chapters: asked once it has played this long
 const SHELVES = 8, SHELF_MAX = 12;   // a feed's shelves, the videos in each
@@ -54,8 +57,9 @@ const HEALTH_MS = 60000;             // a health check row may take this long (t
 const LOG_ERRORS = ['closed', 'busy', 'offline', 'failed'];   // logs_error's msg; 'old': a service without send_logs
 
 class Ctl {
-    constructor(path, log) {
+    constructor(path, log, name) {
         this.path = path || SOCKET;
+        this.name = name || 'kn-kino-d';   // (the log lines' service: kn-tube-d for YouTube)
         this.log = log;
         this.sock = null;
         this.up = false;
@@ -69,27 +73,27 @@ class Ctl {
         if (this.closed) return this;
         const s = this.sock = net.createConnection(this.path);
         s.setEncoding('utf8');
-        s.on('connect', () => { this.up = true; this.buf = ''; this.log.info('kn-kino-d: connected'); this._emit('up'); });
+        s.on('connect', () => { this.up = true; this.buf = ''; this.log.info(this.name + ': connected'); this._emit('up'); });
         s.on('data', (d) => this._data(d));
-        s.on('error', (e) => { if (!this.errLogged) { this.errLogged = true; this.log.warn('kn-kino-d: ' + e.message); } });
+        s.on('error', (e) => { if (!this.errLogged) { this.errLogged = true; this.log.warn(this.name + ': ' + e.message); } });
         s.on('close', () => {
             const was = this.up;
             this.up = false; this.sock = null;
-            if (was) { this.errLogged = false; this.log.warn('kn-kino-d: connection closed'); this._emit('down'); }
+            if (was) { this.errLogged = false; this.log.warn(this.name + ': connection closed'); this._emit('down'); }
             if (!this.closed) this.retry = setTimeout(() => this.connect(), 2000);
         });
         return this;
     }
     _data(d) {
         this.buf += d;
-        if (this.buf.length > MAX_LINE && this.buf.indexOf('\n') < 0) { this.log.warn('kn-kino-d: line too long, dropped'); this.buf = ''; return; }
+        if (this.buf.length > MAX_LINE && this.buf.indexOf('\n') < 0) { this.log.warn(this.name + ': line too long, dropped'); this.buf = ''; return; }
         let i;
         while ((i = this.buf.indexOf('\n')) >= 0) {
             const line = this.buf.slice(0, i);
             this.buf = this.buf.slice(i + 1);
             if (!line.trim()) continue;
             let m;
-            try { m = JSON.parse(line); } catch (e) { this.log.warn('kn-kino-d: bad line ' + (line.indexOf('"captions"') >= 0 ? '(captions)' : line.slice(0, 80))); continue; }
+            try { m = JSON.parse(line); } catch (e) { this.log.warn(this.name + ': bad line ' + (line.indexOf('"captions"') >= 0 ? '(captions)' : line.slice(0, 80))); continue; }
             if (m && typeof m.ev === 'string') this._emit('msg', m);
         }
     }
@@ -117,6 +121,13 @@ class Model {
         this.clock = null;           // hello's clock: the head unit's wrong date while the service skips the certificate dates
         this.connected = false;
         this.q = null; this.searching = false;
+        // the service's name in what the screens say (Kino's YouTube mode: a second Model on kn-tube-d)
+        this.svcDown = 'The Kino service (kn-kino-d) is not running';
+        this.svcSilent = 'No answer from the Kino service';
+        // (YouTube: the cap `more`) the channels a search found, the results' next page, a channel's every upload
+        this.found = [];
+        this.paging = page();
+        this.ups = null;             // {id, title, items, paging, loading, error, t}
         this.results = [];           // [{id,title,channel,duration_s}]
         this.thumbs = {};            // id -> { w, h, buf } (RGBA, 160x90 or 320x180), for ids some list shows
         this.posters = {};           // (Kino) id -> { w: 200, h: 300, buf }: a title's poster (thumb kind poster)
@@ -185,9 +196,10 @@ class Model {
     }
     setConnected(on) {
         this.connected = on;
-        if (on) { this.send(Object.assign({ cmd: 'hello' }, this.hi)); this.send({ cmd: 'audio_lang', lang: this.audioLang }); this.send({ cmd: 'status' }); this.send({ cmd: 'auth_status' }); this.send({ cmd: 'positions' }); this.videoOn = null; this._video(); } else {
+        if (on) { this.send(Object.assign({ cmd: 'hello' }, this.hi)); if (!this.noAudioLang) this.send({ cmd: 'audio_lang', lang: this.audioLang }); this.send({ cmd: 'status' }); this.send({ cmd: 'auth_status' }); this.send({ cmd: 'positions' }); this.videoOn = null; this._video(); } else {
             this.caps = []; this.clock = null; this.library = []; this.addons = null; this.addonsAsked = false; this.notes = null; this.ask = null; this.replies = null; this.avPending.clear(); this.moments = null;
             this.searching = false; this.state = 'idle'; this.pending.clear();
+            this.paging = page(); if (this.ups) { this.ups.paging = page(); this.ups.loading = false; }
             this.auth = { state: 'unknown', code: null, url: null, msg: null };
             Object.keys(this.feeds).forEach((w) => { this.feeds[w].loading = false; });
             if (this.logs && this.logs.state === 'sending') this.logs = { state: 'error', msg: 'failed' };
@@ -199,8 +211,23 @@ class Model {
         this._kc = null;   // (whatever it brings: the known ids are worked out again when next asked)
         if (m.ev === 'results') {
             if (this.q !== null && m.q !== undefined && m.q !== this.q) return;     // an older search's answer
-            this.searching = false; this.searchError = null;
-            this.results = valid(m.items);
+            if (m.append) {                                                         // (YouTube: search_more's page)
+                if (this.searching || m.q !== this.q) return;
+                this.results = this._append(this.results, this.paging, m);
+            } else {
+                this.searching = false; this.searchError = null;
+                this.results = valid(m.items, this.can('more') ? RESULTS_MAX : undefined);
+                this.found = chans(m.channels);
+                this.paging = page(m.more === true);
+            }
+            this._prune();
+        } else if (m.ev === 'uploads') {                                            // (YouTube: a channel's every video)
+            const u = this.ups;
+            if (!u || m.id !== u.id) return;
+            if (m.append) u.items = this._append(u.items, u.paging, m); else {
+                u.loading = false;
+                if (m.error) u.error = String(m.error); else { u.error = null; u.items = valid(m.items, RESULTS_MAX); u.paging = page(m.more === true); }
+            }
             this._prune();
         } else if (m.ev === 'thumb') {
             if (typeof m.rgba !== 'string' || !this._known(m.id)) return;
@@ -358,6 +385,7 @@ class Model {
         const f = FEEDS.map((w) => this.feeds[w]).filter(Boolean);
         if (this.chan) f.push(this.chan);
         if (this.plist) f.push(this.plist);
+        if (this.ups) f.push(this.ups);
         if (this.related) f.push(this.related);
         const askVids = this.ask ? [].concat(...this.ask.turns.map((t) => [].concat(...t.blocks.map((b) => b.videos || [])))) : [];   // (the Ask pane's video cards)
         return this.results.concat(this.resume, this.library, askVids, ...f.map((x) => x.items || []), ...f.map((x) => [].concat(...(x.shelves || []).map((s) => s.items))));
@@ -410,20 +438,52 @@ class Model {
     setAudioLang(lang, now) { this.audioLang = lang; return this.connected ? this.send({ cmd: 'audio_lang', lang, now: !!now }) : false; }
     /** (Kino) the playing title's quality list, or null when the service has not said it */
     qualityList() { return this.qualities && this.qualities.id === this.id ? this.qualities : null; }
+    /** (YouTube, the cap `more`) a next page's answer m added to items (none twice); p: its paging */
+    _append(items, p, m) {
+        p.busy = false; p.more = m.more === true && items.length < RESULTS_MAX;
+        if (m.error) p.waitT = Date.now() + MORE_WAIT;
+        const has = new Set(items.map((r) => r.id));
+        return items.concat(valid(m.items, RESULTS_MAX).filter((r) => !has.has(r.id))).slice(0, RESULTS_MAX);
+    }
+    /** ask a next page (paging p, command o), once at a time; true when asked now */
+    _more(p, o) {
+        const now = Date.now();
+        if (p.busy && now - p.t > 20000) { p.busy = false; p.waitT = now + MORE_WAIT; }   // (never answered)
+        if (!this.can('more') || !p.more || p.busy || now < p.waitT || !this.send(o)) return false;
+        p.busy = true; p.t = now;
+        this._changed();
+        return true;
+    }
+    /** the page is near its end: the search's next results */
+    moreResults() { return !this.searching && this._more(this.paging, { cmd: 'search_more', q: this.q }); }
+    /** the same for a channel's uploads */
+    moreUploads() { return !!this.ups && this._more(this.ups.paging, { cmd: 'uploads', id: this.ups.id, more: true }); }
+    /** every video of channel id, newest first (the cap `more`) */
+    openUploads(id, title) {
+        if (!this.can('more')) return false;
+        if (!this.ups || this.ups.id !== id) this.ups = { id, title: String(title || ''), items: [], paging: page() };
+        const u = this.ups;
+        if (u.loading) return false;
+        u.loading = true; u.error = null; u.t = Date.now(); u.paging = page();
+        this._changed();
+        if (this.send({ cmd: 'uploads', id })) return true;
+        u.loading = false; u.error = this.svcDown;
+        return false;
+    }
     /** a search with no answer after ms: an error, never a screen waiting for ever */
     checkSearch(now, ms) {
         if (!this.searching || now - this.searchT < ms) return false;
-        this.searching = false; this.searchError = 'No answer from the Kino service';
+        this.searching = false; this.searchError = this.svcSilent;
         this._changed();
         return true;
     }
     search(q) {
         q = String(q || '').trim();
         if (!q) return false;
-        this.q = q; this.searching = true; this.searchError = null; this.searchT = Date.now();
+        this.q = q; this.paging = page(); this.found = []; this.searching = true; this.searchError = null; this.searchT = Date.now();
         this._changed();
         if (this.send({ cmd: 'search', q })) return true;
-        this.searching = false; this.searchError = 'The Kino service (kn-kino-d) is not running';
+        this.searching = false; this.searchError = this.svcDown;
         return false;
     }
     /** it: the tile tapped ({title, channel}), else the lists' item: shown until the daemon says its own title */
@@ -472,14 +532,14 @@ class Model {
         f.loading = true; f.error = null; f.t = Date.now(); f.rest = false;
         this._changed();
         if (this.send({ cmd: 'feed', which })) return true;
-        f.loading = false; f.error = 'The Kino service (kn-kino-d) is not running';
+        f.loading = false; f.error = this.svcDown;
         return false;
     }
     /** a feed with no answer after ms: an error, as for searches */
     checkFeeds(now, ms) {
         let any = false;
         FEEDS.map((w) => this.feeds[w]).concat([this.chans, this.chan, this.pls, this.plist, this.related, this.health])
-            .forEach((f) => { if (f && f.loading && now - f.t >= (f === this.health ? HEALTH_MS : f.rest ? ms * 6 : ms)) { f.loading = false; f.error = 'No answer from the Kino service'; any = true; } });
+            .forEach((f) => { if (f && f.loading && now - f.t >= (f === this.health ? HEALTH_MS : f.rest ? ms * 6 : ms)) { f.loading = false; f.error = this.svcSilent; any = true; } });
         if (any) this._changed();
         return any;
     }
@@ -500,7 +560,7 @@ class Model {
         c.loading = true; c.error = null; c.t = Date.now();
         this._changed();
         if (this.send({ cmd: 'channels' })) return true;
-        c.loading = false; c.error = 'The Kino service (kn-kino-d) is not running';
+        c.loading = false; c.error = this.svcDown;
         return false;
     }
     /** the channels whose name starts with q (one letter or digit), else holds q (also the @handle); case and accents aside */
@@ -519,7 +579,7 @@ class Model {
         c.loading = true; c.error = null; c.t = Date.now();
         this._changed();
         if (this.send({ cmd: 'channel', id })) return true;
-        c.loading = false; c.error = 'The Kino service (kn-kino-d) is not running';
+        c.loading = false; c.error = this.svcDown;
         return false;
     }
     /** (re)load the account's playlists; the ones held stay shown meanwhile */
@@ -529,7 +589,7 @@ class Model {
         p.loading = true; p.error = null; p.t = Date.now();
         this._changed();
         if (this.send({ cmd: 'playlists' })) return true;
-        p.loading = false; p.error = 'The Kino service (kn-kino-d) is not running';
+        p.loading = false; p.error = this.svcDown;
         return false;
     }
     /** show playlist id's videos (title: its name, until it loads) */
@@ -541,7 +601,7 @@ class Model {
         p.loading = true; p.error = null; p.t = Date.now(); p.rest = false;
         this._changed();
         if (this.send({ cmd: 'playlist', id })) return true;
-        p.loading = false; p.error = 'The Kino service (kn-kino-d) is not running';
+        p.loading = false; p.error = this.svcDown;
         return false;
     }
     /** the log report: the confirm step (askLogs), sent with this app's version, dropped; never two at once */
@@ -576,7 +636,7 @@ class Model {
         this._prune();
         this._changed();
         if (this.send({ cmd: 'related', id })) return true;
-        this.related.loading = false; this.related.error = 'The Kino service (kn-kino-d) is not running';
+        this.related.loading = false; this.related.error = this.svcDown;
         return false;
     }
     ev_related(m) {
@@ -735,7 +795,7 @@ class Model {
         this.health = { items: [], loading: true, error: null, t: Date.now() };
         this._changed();
         if (this.send({ cmd: 'health' })) return true;
-        this.health.loading = false; this.health.error = 'The Kino service (kn-kino-d) is not running';
+        this.health.loading = false; this.health.error = this.svcDown;
         return false;
     }
     ev_health(m) {
@@ -810,6 +870,13 @@ function commentList(items, n) {
     return (Array.isArray(items) ? items : []).slice(0, n).filter((x) => x && typeof x.t === 'string')
         .map((x) => ({ a: String(x.a || ''), t: x.t, l: String(x.l || ''), r: String(x.r || ''), w: String(x.w || ''), i: String(x.i || ''), p: /^https:\/\//.test(String(x.p || '')) ? String(x.p) : '' }));
 }
+/** (YouTube) a list's next page: is there one, was it asked (when), not before waitT */
+function page(more) { return { more: !!more, busy: false, t: 0, waitT: 0 }; }
+/** (YouTube) the channels a search found */
+function chans(items) {
+    return (Array.isArray(items) ? items : []).filter((c) => c && /^UC[\w-]{22}$/.test(c.id)).slice(0, 5)
+        .map((c) => ({ id: c.id, title: String(c.title || c.id), handle: String(c.handle || ''), sub: String(c.sub || '') }));
+}
 function valid(items, n) {
     let v = 0, s = 0;
     n = n || 100;
@@ -855,4 +922,4 @@ function driveLock(settings) {
     };
 }
 
-module.exports = { Ctl, Model, clock, SOCKET, FEEDS, FEED_MAX, SHELF_MAX, followStoreProxy, driveLock };
+module.exports = { Ctl, Model, clock, SOCKET, TUBE_SOCKET, FEEDS, FEED_MAX, SHELF_MAX, followStoreProxy, driveLock };

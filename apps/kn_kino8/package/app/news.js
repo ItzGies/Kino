@@ -4,7 +4,10 @@
  * the series' notes below. A first install shows nothing (nothing is new to them); a series without notes neither.
  * The notes are catalog keys (kit/runtime/locales): each one a line on the page, so keep them short.
  */
-const NOTES = {};   // Kino 0.1: the first series (RideTube's notes were about YouTube)
+const NOTES = {      // Kino 0.1: the first series (RideTube's notes were about YouTube)
+    '0.6': ['YouTube is in Kino now: press YouTube at the top right', 'Home, Subscriptions, Library and Search, in Kino\'s look',
+        'Search shows the creators it found, and more results as you scroll', 'Only one plays: starting a video stops the other'],
+};
 const TITLE = 'What\'s new in Kino {version}';
 
 const series = (v) => String(v).split('.').slice(0, 2).join('.');

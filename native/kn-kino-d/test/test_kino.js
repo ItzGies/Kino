@@ -177,7 +177,7 @@ async function main() {
     fs.writeFileSync(path.join(stateDir, 'kino-addons.json'), JSON.stringify([{ url: 'http://127.0.0.1:' + port + '/a/manifest.json' }, { url: 'http://127.0.0.1:' + port + '/s/manifest.json' }]));
     const logs = [];
     const d = new ytdjs.Daemon({
-        someip: someip, srcGen: srcGen, ytdec: path.join(__dirname, 'fake_ytdec.js'), cacheDir: cache, logDir: tmp, sock: path.join(tmp, 'ctl.sock'),
+        someip: someip, srcGen: srcGen, ytdec: path.join(__dirname, 'fake_ytdec.js'), cacheDir: cache, logDir: tmp, sock: path.join(tmp, 'ctl.sock'), peerTheirs: path.join(tmp, 'tube-peer.sock'),
         watchdogMs: 4000, stateDir: stateDir, noSetuid: true, spare: false, resume: false, fetchRetryMs: [], ramDir: null,
         streamAheadMs: 40000, streamBehindMs: 15000, minFreeMb: 1,
         audio8: CAR8 ? { srcGen: srcGen, oapRoot: path.join(tmp, 'oap'), runDir: path.join(tmp, 'run'), oeDir: path.join(tmp, 'oe'), procDir: path.join(tmp, 'proc'),
@@ -353,6 +353,48 @@ async function main() {
             const l = [d.thumbLane(), d.thumbLane(), d.thumbLane()];
             assert.strictEqual(new Set(l).size, 3, 'three lanes when not playing: ' + l);
         } finally { d.state = was.state; d.paused = was.paused; }
+    });
+    await t('hand-over (docs/YOUTUBE.md): the YouTube service is told to stop before the car gets a file; told by it, the film stops and lets go; its connection is no leftover', async () => {
+        const { Handover } = require('../handover.js');
+        let holds = true;
+        const yields = [];
+        const tube = new Handover({ self: 'kn-tube-d', mine: path.join(tmp, 'tube-peer.sock'), theirs: path.join(tmp, 'peer.sock'), log: () => {},
+            onYield: async (from) => { yields.push({ from: from, files: P.files.length }); holds = false; return 'playing'; }, holds: () => holds });
+        assert.strictEqual(await tube.listen(), true);
+        c.clear();
+        P.files.length = 0;
+        c.send({ cmd: 'play', id: movie.id, rect: '1280x720', quality: '720' });
+        await c.waitFor((x) => x.ev === 'state' && x.state === 'playing', 30000);
+        assert.ok(yields.length >= 1, 'asked to yield');
+        assert.deepStrictEqual([yields[0].from, yields[0].files], ['kn-kino-d', 0], 'before the first file went to the car');
+        assert.ok(logs.some((l) => /^hand-over: kn-tube-d was playing: stopped, the sound let go/.test(l)), 'said');
+        assert.strictEqual(await tube.peerHolds(), true, 'the film holds the sound');
+        // the YouTube service plays: the film stops (idle), the sound let go
+        const r = await tube.yieldPeer();
+        assert.ok(r && (r.was === 'playing' || r.was === 'paused'), JSON.stringify(r));
+        await c.waitFor((x) => x.ev === 'state' && x.state === 'idle', 10000);
+        assert.ok(d.audio.connId === null || d.audio.connId === undefined, 'no connection kept');
+        if (!CAR8) assert.ok(!conns.some((x) => x.sourceID === 1046), 'the car has no connection of ours: ' + JSON.stringify(conns));
+        assert.strictEqual(await tube.peerHolds(), false);
+        assert.ok(logs.some((l) => /^hand-over: kn-tube-d plays: stopped \(was (playing|paused)\)/.test(l)));
+        // a connection of the YouTube service is not a leftover: no sweep while it holds the sound
+        if (!CAR8) {
+            holds = true;
+            conns.push({ mainConnectionID: 900, sourceID: 1046 });
+            assert.strictEqual(await d.audio.dropLeftovers(), 0);
+            assert.ok(conns.some((x) => x.mainConnectionID === 900), 'kept');
+            holds = false;
+            assert.strictEqual(await d.audio.dropLeftovers(), 1);
+            assert.ok(!conns.some((x) => x.mainConnectionID === 900), 'an earlier run\'s: dropped');
+        }
+        tube.close();
+        // and without the other service, plays as ever
+        P.files.length = 0;
+        c.clear();
+        c.send({ cmd: 'play', id: movie.id, rect: '1280x720', quality: '720' });
+        await c.waitFor((x) => x.ev === 'state' && x.state === 'playing', 30000);
+        c.send({ cmd: 'stop' });
+        await c.waitFor((x) => x.ev === 'state' && x.state === 'idle', 10000);
     });
     await t('unit: ranking, BAD_RE, subtitles parser, offers', async () => {
         const s = (name, title, extra) => Object.assign({ name: name, title: title, url: 'https://x/y' }, extra || {});

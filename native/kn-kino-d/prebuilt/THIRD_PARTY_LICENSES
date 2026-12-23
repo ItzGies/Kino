@@ -13,6 +13,10 @@ RideTube itself is GPL-3.0-or-later (LICENSE). The parts below come from others.
    kn-kino-d's iDrive 8 sound (native/kn-kino-d/audio8/: audio.js from jap-ridetube-d 8.0.0's ytd.js, sound.js,
    sdkread.js) and its tests (native/kn-kino-d/test/id8/) also come from BeeMTube2, under GPL-3.0-or-later as Kino.
 
+   Kino's YouTube service (native/kn-tube-d) is the RideTube service of ItzGies/iDrive8-RideTube (jap-ridetube-d
+   8.1.0, itself BeeMTube2 with a fuller search; BeeMTube2 forked RideTube by JustAnotherPU), GPL-3.0-or-later as
+   Kino, renamed and given Kino's iDrive 7 sound (audio7.js, sound7.js). native/ytaud comes from the same repository.
+
 
     MIT License
     
@@ -64,7 +68,7 @@ RideTube itself is GPL-3.0-or-later (LICENSE). The parts below come from others.
     OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
     SOFTWARE.
 
-4. native/jap-ridetube-d/vendor/jpeg-js - jpeg-js 0.4.4 decoder (github.com/jpeg-js/jpeg-js), BSD-3-Clause
+4. native/kn-kino-d/vendor/jpeg-js and native/kn-tube-d/vendor/jpeg-js - jpeg-js 0.4.4 decoder (github.com/jpeg-js/jpeg-js), BSD-3-Clause
    (also in that folder; shipped in the jap-ridetube-d tool kit):
 
     Copyright (c) 2014, Eugene Ware
@@ -93,9 +97,9 @@ RideTube itself is GPL-3.0-or-later (LICENSE). The parts below come from others.
     (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
     SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
-5. ytdlp.pyz in the jap-ridetube-d tool kit - built at release time from the official yt-dlp zipapp
-   (github.com/yt-dlp/yt-dlp, release pinned with its sha256 in native/jap-ridetube-d/tools/build_pyz.sh);
-   no yt-dlp code is in this repository. yt-dlp is released under the Unlicense:
+5. native/kn-tube-d/prebuilt/ytdlp.pyz (the kn-tube-d tool kit) - built by the prebuilt workflow from the official
+   yt-dlp zipapp (github.com/yt-dlp/yt-dlp, release pinned with its sha256 in native/kn-tube-d/tools/build_pyz.sh)
+   and committed there so the Store can install from the repository; no yt-dlp source is kept elsewhere. yt-dlp is released under the Unlicense:
 
     This is free and unencumbered software released into the public domain.
     
@@ -137,3 +141,20 @@ RideTube itself is GPL-3.0-or-later (LICENSE). The parts below come from others.
 
 RideTube is not affiliated with, endorsed by or sponsored by Google LLC or YouTube. YouTube is a trademark of
 Google LLC; the name is used only to say what service the app is a client for.
+
+9. native/ytaud (the service's file "ytaud", for iDrive 8) - built from native/ytaud/ytaud.c (GPL-3.0-or-later) and
+   FAAD2 (github.com/knik0/faad2 at the commit pinned in native/ytaud/build.sh), GPL-2.0-or-later:
+
+    FAAD2 - Freeware Advanced Audio (AAC) Decoder including SBR decoding
+    Copyright (C) 2003-2005 M. Bakker, Nero AG, http://www.nero.com
+
+    This program is free software; you can redistribute it and/or modify
+    it under the terms of the GNU General Public License as published by
+    the Free Software Foundation; either version 2 of the License, or
+    (at your option) any later version.
+
+    Code from FAAD2 is copyright (c) Nero AG, www.nero.com
+
+   The program is linked static with the GNU C Library (LGPL-2.1-or-later, sourceware.org/glibc) of the build
+   machine (Ubuntu); native/ytaud/build.sh builds it again from the sources. AAC is covered by patents in some
+   countries.

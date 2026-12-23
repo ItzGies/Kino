@@ -11,6 +11,7 @@
 const fs = require('fs');
 const path = require('path');
 const net = require('net');
+const { Handover } = require('./handover.js');   // Kino: only one of its two services plays (docs/YOUTUBE.md)
 const https = require('https');
 const crypto = require('crypto');
 const cp = require('child_process');
@@ -25,10 +26,10 @@ const MEDIA_FILES = ['audio.m4a', 'index.bin', 'video.h264'];
 const VIDEO_DIR_MODE = 0o711;
 // thumb.rgba length -> [w, h]: 160x90 in caches from older proxies, 320x180 since 0.1.6
 const THUMB_SIZES = { 57600: [160, 90], 230400: [320, 180] };
-const VERSION = '0.1.12';   // component.json's (test_ytd.js checks): sent with a log report
+const VERSION = '0.1.13';   // component.json's (test_ytd.js checks): sent with a log report
 // the day this build was released (UTC), bumped with VERSION at each release (tools/release.py refuses one in the
 // future). A head unit clock before it is provably wrong: only then does TLS skip the certificate dates (certTime)
-const BUILT = '2026-12-22';
+const BUILT = '2026-12-23';
 // what `hello` says this build answers for real. The frozen names: health, related, hist (feed hist|liked), ytdlp,
 // remote, proxy, stream, download (library, download, remove, auto_download). A package adds its name here (through the integrator) once its command works
 const CAPS = ['related', 'hist', 'health', 'remote', 'ytdlp', 'download', 'proxy', 'loop', 'comments', 'summary', 'ask', 'subs', 'subs_toggle'];
@@ -54,6 +55,9 @@ function defaults() {
         cacheDir: env.MGU_YT_CACHE || '/var/opt/kn-kino-d/cache',
         logDir: env.MGU_YT_LOGDIR || '/var/opt/kn-kino-d/log',
         sock: env.MGU_YT_SOCK || '/run/kn-kino-d/ctl.sock',
+        // Kino: the hand-over socket of this service and the other's (handover.js); in tests, next to `sock`
+        peerSock: env.MGU_KN_PEER_SOCK || null,
+        peerTheirs: env.MGU_KN_PEER_THEIRS || null,
         sockGid: 12202, // tm_oap_app
         accountFile: env.MGU_YT_ACCOUNT || '/var/opt/kn-kino-d/state/account.json',
         reportUrl: env.MGU_YT_REPORT_URL || REPORT_URL,
@@ -1144,6 +1148,13 @@ function Daemon(o) {
         state: (v) => this.onPlayerState(v),
         error: (v) => this.onPlaybackError(v)
     });
+    // Kino: the other service (movies, YouTube) is told to stop and let go before this one plays, and its connection is
+    // never swept as a leftover of ours (handover.js)
+    this.handover = new Handover({ self: 'kn-kino-d', log: (s) => this.log(s),
+        mine: this.opts.peerSock || path.join(path.dirname(this.opts.sock), path.basename(this.opts.sock) === 'ctl.sock' ? 'peer.sock' : path.basename(this.opts.sock, '.sock') + '.peer.sock'), theirs: this.opts.peerTheirs || undefined,
+        onYield: (from) => this.yieldTo(from), holds: () => this.audio.connId !== null && this.audio.connId !== undefined });
+    this.handover.guardSweep(this.audio);
+    this.handover.guardSweep(this.audio.a);   // (the class inside: audio7.js behind sound7.js, the iDrive 8 one behind audio8)
     this.audio.preList = () => this.hudList();
     this.hudOff = false;   // the player refused the list once (older firmware): not asked again until a restart
     this.childFetch = !this.opts.ytRequest;
@@ -1654,6 +1665,7 @@ Daemon.prototype.listen = function () {
         this.sockUid = undefined;   // nothing applied yet: lockSocket sets the mode and logs it
         this.lockSocket();
         this.log('listening on ' + sock);
+        this.handover.listen();
     });
 };
 // the uid MainApp's registry gives RideTube's app (apps/kn_kino.json userId), null if it cannot be read or is
@@ -2913,6 +2925,8 @@ Daemon.prototype.startAudio = async function (file, gen) {
     let size = '?';
     try { size = fs.statSync(file).size; } catch (e) { /* missing: playFile says so */ }
     this.log('audio: ' + path.basename(file) + ' (' + size + ' B) to the player');
+    await this.handover.yieldPeer();   // Kino: the other service stops and lets go of the sound first
+    if (gen !== undefined && gen !== this.gen) throw new Error('stopped during the hand-over');
     for (let n = 0; ; n++) {
         try {
             return await this.audio.play(file);
@@ -3263,6 +3277,15 @@ Daemon.prototype.stop = async function (reason) {
         this.prune();          // a played video goes (not a download)
         this.pumpDownload();
     }
+};
+// Kino: the other service is about to play (handover.js): what plays here stops (its place kept, as for any stop) and the
+// sound is let go; the app hears idle. Returns what this was doing, or null
+Daemon.prototype.yieldTo = async function (from) {
+    const was = this.cur ? (this.paused ? 'paused' : this.state) : null;
+    if (this.cur || this.restart) await this.stop('idle');
+    await this.audio.release();
+    if (was) this.log('hand-over: ' + from + ' plays: stopped (was ' + was + ')');
+    return was;
 };
 // a start under way that pause, resume and seek leave to this.restart (its first tick applies it): a play not at the
 // player yet, or a quality restart until that tick (a setTime before it is dropped)
@@ -3796,6 +3819,7 @@ Daemon.prototype.watchdog = function () {
 
 Daemon.prototype.close = async function () {
     this.closed = true;   // no download starts from here (a stop, a late client-gone)
+    this.handover.close();
     if (this.micHeld) { clearTimeout(this.micHeld.timer); this.micHeld = null; }
     this.timers.forEach(clearInterval);
     [this.spare, this.extracting, this.ytdlpRun, this.captioning].forEach((x) => { if (x) { try { x.child.kill('SIGKILL'); } catch (e) { /* gone */ } } });

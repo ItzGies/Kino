@@ -12,8 +12,9 @@ async function t(name, fn) {
 }
 
 async function main() {
+    process.env.KINO_STAGE_SETS = JSON.stringify({ recent: ['cabin'] });   // (YouTube search's test runs it)
     const s = await stage();
-    const { d, send, frame, tap, keys, id, MOVIES, SHOWS, sleep } = s;
+    const { d, send, frame, tap, keys, id, MOVIES, SHOWS, sleep, tube, tsend } = s;
     const last = (cmd) => d.got.filter((m) => m.cmd === cmd).slice(-1)[0];
     await frame(800); await frame(800);
     // out of the player (its Back) to the pages
@@ -24,9 +25,9 @@ async function main() {
         assert.ok(!d.got.some((m) => m.cmd === 'auth'), 'no sign-in started');
         assert.ok(d.got.some((m) => m.cmd === 'audio_lang' && m.lang === 'orig' && !m.now), 'the Sound language told on connect');
     });
-    await t('the top bar: Movies, Series, Library, My series, Addons, then Settings and Search; first for the knob', async () => {
+    await t('the top bar: Movies, Series, Library, Addons, then Settings, Search and the YouTube switch; first for the knob', async () => {
         const rail = keys().filter((k) => /^rail:/.test(k));
-        assert.deepStrictEqual(rail, ['rail:home', 'rail:subs', 'rail:wl', 'rail:addons', 'rail:settings', 'rail:search'], 'no My series page: it is part of Library');
+        assert.deepStrictEqual(rail, ['rail:home', 'rail:subs', 'rail:wl', 'rail:addons', 'rail:settings', 'rail:search', 'rail:mode'], 'no My series page: it is part of Library');
         assert.deepStrictEqual(keys().slice(0, rail.length), rail, 'before the page\'s targets');
     });
     await t('Movies: the featured title first (its Play), then the shelves; its press plays it', async () => {
@@ -152,6 +153,62 @@ async function main() {
         d.got.length = 0;
         tap('ov:next'); await frame(300);
         assert.strictEqual((last('play') || {}).id, ep3, 'S1 E3 played: ' + JSON.stringify(d.got.filter((m) => m.cmd === 'play')));
+    });
+
+    // ---- YouTube mode (docs/YOUTUBE.md): the same pages on the YouTube service (kn-tube-d)
+    const f2 = async () => { await frame(500); await frame(500); };
+    await t('YouTube: the switch shows its Home from the YouTube service (featured, 16:9 shelves); the movie service is left alone', async () => {
+        await back();
+        send({ ev: 'state', state: 'idle', pct: null });
+        await f2();
+        tap('rail:mode'); await f2(); await f2();
+        assert.ok(tube.got.some((m) => m.cmd === 'hello'), 'its own hello');
+        assert.ok(tube.got.some((m) => m.cmd === 'feed' && m.which === 'home'), 'its Home asked');
+        const ks = keys().filter((k) => /^h:/.test(k));
+        assert.ok(/^h:0:y0Building/.test(ks[0]), 'the featured video first: ' + ks.slice(0, 3));
+        assert.ok(keys().indexOf('rail:addons') < 0, 'no Addons in YouTube mode');
+        assert.ok(!tube.got.some((m) => m.cmd === 'audio_lang'), 'no Sound language for YouTube');
+        assert.strictEqual(s.hu.settings.get('mode'), 'youtube', 'kept');
+    });
+    await t('YouTube search: the creators found as a row of channels, then the results; more as the page scrolls', async () => {
+        tube.got.length = 0;
+        tap('rail:search'); await f2();
+        tap('r:0:::recent0'); await f2(); await f2();
+        assert.deepStrictEqual(tube.got.filter((m) => m.cmd === 'search').map((m) => m.q), ['cabin'], 'asked the YouTube service');
+        assert.ok(!d.got.slice(-20).some((m) => m.cmd === 'search' && m.q === 'cabin'), 'not the movie service');
+        const ks = keys();
+        assert.ok(ks.some((k) => /^r:1:UCoffgridways/.test(k)) && ks.some((k) => /^r:1:UCtrackdays/.test(k)), 'the creators: ' + ks.filter((k) => /^r:/.test(k)).slice(0, 8));
+        assert.ok(ks.some((k) => /^r:2:y1/.test(k)), 'the results after them');
+        s.disp.scrollPage(4000); await f2(); await f2();
+        assert.ok(tube.got.some((m) => m.cmd === 'search_more' && m.q === 'cabin'), 'the next page asked near the end');
+        await sleep(300); await f2();
+        assert.ok(keys().filter((k) => /^r:\d+:y/.test(k)).length >= 12 || tube.got.filter((m) => m.cmd === 'search_more').length >= 1, 'more results');
+    });
+    await t('YouTube channel: its shelves, then every video, more as it scrolls', async () => {
+        tube.got.length = 0;
+        tap('rail:search'); await f2();
+        s.disp.scrollPage(-8000); await f2();
+        tap(keys().find((k) => /^r:1:UCoffgridways/.test(k))); await f2(); await f2();
+        assert.ok(tube.got.some((m) => m.cmd === 'channel') && tube.got.some((m) => m.cmd === 'uploads' && !m.more), 'the channel and its uploads asked');
+        await sleep(300); await f2();   // (its videos come)
+        s.disp.focusPage(keys().filter((k) => /^c:/.test(k)).slice(-1)[0]); await f2(); await f2();   // (the knob down to the last video)
+        assert.ok(tube.got.some((m) => m.cmd === 'uploads' && m.more), 'the next uploads asked near the end: ' + tube.got.map((g) => g.cmd + (g.more ? '+' : '')).filter((x) => x !== 'thumb').join(' '));
+    });
+    await t('YouTube: a video plays on the YouTube service; Now playing in Movies & Series switches back to it', async () => {
+        tube.got.length = 0; d.got.length = 0;
+        tap('rail:home'); await f2();
+        tap(keys().find((k) => /^h:1:y/.test(k))); await f2(); await f2();
+        assert.ok(tube.got.some((m) => m.cmd === 'play'), 'played there');
+        assert.ok(!d.got.some((m) => m.cmd === 'play'), 'not on the movie service');
+        assert.ok(keys().indexOf('ov:a') < 0, 'no Audio language button for YouTube');
+        await back(); await f2();
+        tap('rail:mode'); await f2(); await f2();
+        assert.strictEqual(s.hu.settings.get('mode'), 'kino');
+        assert.ok(keys().indexOf('rail:player') >= 0, 'Now playing shown (the YouTube video)');
+        tap('rail:player'); await f2();
+        assert.strictEqual(s.hu.settings.get('mode'), 'youtube', 'back in YouTube mode, on its player');
+        tsend({ ev: 'state', state: 'idle' }); await f2();
+        await back(); tap('rail:mode'); await f2();
     });
 
     console.log(results.join('\n'));

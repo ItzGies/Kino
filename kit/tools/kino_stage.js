@@ -32,6 +32,15 @@ const MOVIES = [['The Long Night', '2024', 'Drama, Thriller', '7.8', 7260], ['Ha
     ['Small Hours', '2022', 'Comedy', '6.4', 5580], ['Glass Orchard', '2024', 'Mystery', '7.5', 6900], ['Northbound', '2021', 'Adventure', '7.0', 7800]];
 const SHOWS = [['Family Matters Again', '2009-2020', 'Comedy', '8.5'], ['The Station', '2019-', 'Crime, Drama', '8.1'], ['Orbit', '2022-', 'Sci-Fi', '7.7'], ['Kitchen Wars', '2018-', 'Reality', '6.8']];
 const id = (s) => (s.replace(/[^A-Za-z0-9]/g, '') + 'xxxxxxxxxxx').slice(0, 11);
+// (YouTube mode) a fake kn-tube-d: videos, channels, a search with creators and more pages, a channel's uploads
+const VIDS = [['Building a tiny cabin in the woods', 'Off Grid Ways', 1834, '1.2M views', '3 weeks ago'], ['The fastest lap ever at the Ring', 'Track Days', 612, '4.8M views', '1 year ago'],
+    ['How espresso really works', 'Bean Science', 945, '820K views', '2 months ago'], ['Night drive through Tokyo (4K)', 'City Walks', 3620, '2.1M views', '5 months ago'],
+    ['I rebuilt a 30-year-old engine', 'Garage Hours', 2405, '960K views', '4 days ago'], ['Ten minutes of rain on a tin roof', 'Calm Sounds', 600, '15M views', '6 years ago'],
+    ['Why bridges sway (and why it is fine)', 'Explained Simply', 728, '3.3M views', '8 months ago'], ['Sourdough for beginners', 'Home Bakery', 1290, '640K views', '1 week ago']];
+const CHANS = [['UCoffgridwaysxxxxxxxxxxx', 'Off Grid Ways', '@offgridways'], ['UCtrackdaysxxxxxxxxxxxxx', 'Track Days', '@trackdays'], ['UCbeansciencexxxxxxxxxxx', 'Bean Science', '@beanscience'],
+    ['UCcitywalksxxxxxxxxxxxxx', 'City Walks', '@citywalks'], ['UCgaragehoursxxxxxxxxxxx', 'Garage Hours', '@garagehours']];
+const vid = (v, k) => ({ id: id('y' + k + v[0]), title: v[0], channel: v[1], duration_s: v[2], meta: [v[3], v[4]] });
+const vids = (from, n) => Array.from({ length: n }, (_, i) => vid(VIDS[(from + i) % VIDS.length], from + i));
 const movie = (m) => ({ id: id('m' + m[0]), title: m[0], channel: m[1] + ' \u00b7 ' + m[2], duration_s: m[4], meta: ['\u2605 ' + m[3]], poster: true });
 const show = (m) => ({ id: id('s' + m[0]), title: m[0], channel: m[1] + ' \u00b7 ' + m[2], duration_s: null, meta: ['\u2605 ' + m[3], 'Series'], pl: true, poster: true });
 
@@ -70,12 +79,45 @@ async function stage() {
         c.on('error', () => {});
     }).listen(sock, r));
     function send(o) { if (d.conn) d.conn.write(JSON.stringify(o) + '\n'); }
+    // the YouTube service: its own socket (MGU_KN_TUBE_SOCKET)
+    const tsock = path.join(dir, 'tube.sock');
+    const tube = { got: [], conn: null, playing: null };
+    const tsend = (o) => { if (tube.conn) tube.conn.write(JSON.stringify(o) + '\n'); };
+    await new Promise((r) => net.createServer((c) => {
+        tube.conn = c;
+        let buf = '';
+        c.setEncoding('utf8');
+        c.on('data', (x) => {
+            buf += x;
+            let i;
+            while ((i = buf.indexOf('\n')) >= 0) {
+                const m = JSON.parse(buf.slice(0, i)); buf = buf.slice(i + 1); tube.got.push(m);
+                if (m.cmd === 'thumb') { if (!pics[m.id]) pics[m.id] = picture(n++); tsend({ ev: 'thumb', id: m.id, w: 320, h: 180, rgba: pics[m.id] }); }
+                if (m.cmd === 'auth_status') tsend({ ev: 'auth', state: process.env.KINO_STAGE_TUBE_SIGNED_OUT ? 'signed_out' : 'signed_in' });
+                if (m.cmd === 'auth') tsend({ ev: 'auth', state: 'code', code: 'KXMB-QRTW', url: 'https://www.google.com/device', expires: 1800 });
+                if (m.cmd === 'hello') tsend({ ev: 'hello', service: '0.1.1', caps: ['health', 'related', 'hist', 'ytdlp', 'remote', 'proxy', 'download', 'loop', 'more'] });
+                if (m.cmd === 'feed' && m.which === 'home') tsend({ ev: 'feed', which: 'home', items: vids(0, 8), shelves: [{ title: 'Recommended', items: vids(0, 8) }, { title: 'Trending', items: vids(3, 8) }] });
+                if (m.cmd === 'feed' && m.which === 'subs') tsend({ ev: 'feed', which: 'subs', items: vids(2, 8), shelves: [{ title: 'Latest', items: vids(2, 8) }] });
+                if (m.cmd === 'feed' && ['wl', 'hist', 'liked'].indexOf(m.which) >= 0) tsend({ ev: 'feed', which: m.which, items: vids({ wl: 1, hist: 4, liked: 6 }[m.which], 6), shelves: [] });
+                if (m.cmd === 'channels') tsend({ ev: 'channels', items: CHANS.map((x) => ({ id: x[0], title: x[1], handle: x[2] })) });
+                if (m.cmd === 'playlists') tsend({ ev: 'playlists', items: [{ id: 'PLroadtripxxxxxxxxxxxxxxxx', title: 'Road trip', count: 24, thumb: vid(VIDS[3], 3).id }, { id: 'PLcookingxxxxxxxxxxxxxxxxxx', title: 'Cooking', count: 9, thumb: vid(VIDS[7], 7).id }] });
+                if (m.cmd === 'search') tsend({ ev: 'results', q: m.q, items: vids(1, 12), channels: CHANS.slice(0, 3).map((x) => ({ id: x[0], title: x[1], handle: x[2], sub: '120K subscribers' })), more: true });
+                if (m.cmd === 'search_more') setTimeout(() => tsend({ ev: 'results', q: m.q, append: true, items: vids(13 + tube.got.filter((g) => g.cmd === 'search_more').length * 12, 12), more: true }), 100);
+                if (m.cmd === 'channel') tsend({ ev: 'channel', id: m.id, items: vids(0, 6), shelves: [{ title: 'Popular', items: vids(0, 6) }] });
+                if (m.cmd === 'uploads') setTimeout(() => tsend(m.more ? { ev: 'uploads', id: m.id, append: true, items: vids(40 + tube.got.filter((g) => g.cmd === 'uploads').length * 12, 12), more: true } : { ev: 'uploads', id: m.id, items: vids(20, 12), more: true }), 80);
+                if (m.cmd === 'play') { tube.playing = m.id; tsend({ ev: 'state', state: 'preparing', id: m.id, pct: 0 }); setTimeout(() => tsend({ ev: 'state', state: 'playing', id: m.id }), 300); setTimeout(() => tsend({ ev: 'time', elapsed: 245000, total: 945000 }), 400); }
+                if (m.cmd === 'stop') { tube.playing = null; tsend({ ev: 'state', state: 'idle' }); }
+            }
+        });
+        c.on('error', () => {});
+    }).listen(tsock, r));
+    process.env.MGU_KN_TUBE_SOCKET = tsock;
     process.env.MGU_YT_SOCKET = sock;
     process.env.MGU_RENDERD_FILE = path.join(dir, 'stream.bin');
     process.env.MGU_YT_VIDEO = path.join(dir, 'mgu-video-kino');
     const { headUnit } = require('./hu-stub');
     const quiet = { info: () => {}, warn: () => {}, error: (e) => console.error(e), debug: () => {} };
-    const hu = headUnit(APP, { dataDir: dir, fresh: true, image: () => Promise.resolve(), log: quiet });
+    const hu = headUnit(APP, { dataDir: dir, fresh: true, image: () => Promise.resolve(), log: quiet, sets: JSON.parse(process.env.KINO_STAGE_SETS || '{}') });   // (KINO_STAGE_SETS: settings at start, e.g. {"mode":"youtube","recent":["cabin"]})
     const rec = require(path.join(hu.kitDir, 'record'));
     // the software path has no op for pictures: drawn as images (nearest pixel) for the preview
     rec.Recorder.prototype.picture = function (pid, x, y, w, h) { return this.image(pid, x, y, w, h); };
@@ -121,6 +163,6 @@ async function stage() {
         if (name) { fs.writeFileSync(name, c.png()); console.log(name, c.w + 'x' + c.h); }
         return c;
     };
-    return { hu, disp, d, send, frame, tap, shot, screenShot, ID8, keys: () => (disp.pageTargets || []).map((x) => x.key), speed: (v) => { speed = v; }, id, MOVIES, SHOWS, sleep };
+    return { hu, disp, d, send, tube, tsend, frame, tap, shot, screenShot, ID8, keys: () => (disp.pageTargets || []).map((x) => x.key), speed: (v) => { speed = v; }, id, MOVIES, SHOWS, sleep };
 }
 module.exports = { stage };

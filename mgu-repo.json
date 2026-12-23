@@ -10,7 +10,8 @@
       ],
       "uninstallable": true,
       "requires": {
-        "kn-kino-d": "0.1.7",
+        "kn-kino-d": "0.1.13",
+        "kn-tube-d": "0.1.1",
         "mgu-render": "0.6.11",
         "mgu-inputgate": "1.0.0"
       },
@@ -38,7 +39,8 @@
       ],
       "uninstallable": true,
       "requires": {
-        "kn-kino-d": "0.1.11",
+        "kn-kino-d": "0.1.13",
+        "kn-tube-d": "0.1.1",
         "mgu-render": "0.6.11",
         "mgu-deploy": "0.7.16"
       }
@@ -47,6 +49,11 @@
       "id": "kn-kino-d",
       "kind": "tool",
       "path": "native/kn-kino-d"
+    },
+    {
+      "id": "kn-tube-d",
+      "kind": "tool",
+      "path": "native/kn-tube-d"
     },
     {
       "id": "kn-ffmpeg",

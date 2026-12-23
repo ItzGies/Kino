@@ -240,5 +240,17 @@
   "Original": "원어",
   "Orig.": "원어",
   "Sound language": "오디오 언어",
-  "Watched": "시청함"
+  "Watched": "시청함",
+  "Featured": "추천",
+  "All videos": "모든 동영상",
+  "Liked videos": "좋아요 표시한 동영상",
+  "Channel": "채널",
+  "Movies & Series": "영화 및 시리즈",
+  "Nothing here yet": "아직 아무것도 없습니다",
+  "Watch later, History, Liked videos and your playlists show here": "나중에 볼 동영상, 기록, 좋아요 표시한 동영상, 재생목록이 여기에 표시됩니다",
+  "{count} playlist|{count} playlists": "재생목록 {count}개",
+  "YouTube is in Kino now: press YouTube at the top right": "이제 Kino에서 YouTube를 볼 수 있습니다: 오른쪽 위의 YouTube를 누르세요",
+  "Home, Subscriptions, Library and Search, in Kino's look": "홈, 구독, 보관함, 검색을 Kino 스타일로",
+  "Search shows the creators it found, and more results as you scroll": "검색 결과에 찾은 크리에이터가 표시되고, 스크롤하면 더 많은 결과가 나옵니다",
+  "Only one plays: starting a video stops the other": "한 번에 하나만 재생됩니다: 동영상을 시작하면 다른 것이 멈춥니다"
 }
