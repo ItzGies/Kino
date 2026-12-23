@@ -164,7 +164,14 @@ class Pipeline:
     def check_audio(self, src_m4a, out_m4a):
         a = atoms(out_m4a)
         self.assertLess(a.index('moov'), a.index('mdat'), a)
-        self.assertEqual(packets(out_m4a, 'a:0'), packets(src_m4a, 'a:0'))  # every sample, same size+duration
+        mine, src = packets(out_m4a, 'a:0'), packets(src_m4a, 'a:0')
+        # (Kino: newer FFmpeg - Ubuntu 24.04's 6.1 - gives the first packet of the source no duration and trims the
+        # last one in ours: those two durations are not compared; every size and every other duration is)
+        for p in (mine, src):
+            for i in (0, -1):
+                if p:
+                    p[i] = ['*'] + list(p[i][1:])
+        self.assertEqual(mine, src)  # every sample, same size+duration
         r = subprocess.run([FF, '-v', 'error', '-i', out_m4a, '-f', 'null', '-'], capture_output=True, text=True)
         self.assertEqual((r.returncode, r.stderr), (0, ''))
 
