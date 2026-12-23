@@ -1,7 +1,7 @@
 {
   "id": "kn-tube-d",
   "kind": "tool",
-  "version": "0.1.2",
+  "version": "0.1.3",
   "license": "GPL-3.0-or-later",
   "title": "Kino YouTube service",
   "description": "The car side of Kino's YouTube mode (an unofficial YouTube client): ItzGies/iDrive8-RideTube's RideTube service (jap-ridetube-d 8.1.0) under its own name, so it can sit beside an installed RideTube. yt-dlp (from its official release, run in mgu-python) fetches as the daemon's own internet uid; search, feeds and thumbnails on the car (jap-node22); video decoded by ytdec into the mgu-render video layer; sound on iDrive 7 through the BMW MediaPlayer with Kino's audio7.js, on iDrive 8 through the way RideTube found on the car; TV device sign-in; controlled by the Kino app over /run/kn-tube-d/ctl.sock.",

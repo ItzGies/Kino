@@ -335,3 +335,13 @@ First version, forked from RideTube (app 0.7.4, jap-ridetube-d 0.5.15; its histo
 - YouTube: Sound only (the player's button where movies have Audio): the audio view, no picture decoded, the stream
   at 360p; Show the video brings it back.
 
+## Kino 0.9.0, kn-tube-d 0.1.3: batch 3
+
+- Series by season: Up next (the episode after the last one watched), the seasons as tabs with how many of each were
+  watched, then the picked season's episodes; it opens at Up next's season. (A page row type `chips` for the tabs.)
+- The next episode is looked up ahead once the Next episode button would show (the stream lookup is kept 10 min by
+  the service), so it starts sooner. Not a download: the movie service has no downloads (YouTube's were left out of
+  Kino); getting episodes onto the car on Wi-Fi beforehand needs that first.
+- YouTube on iDrive 7: the instrument cluster and head-up display list the video playing (kn-kino-d's hudList, given
+  to the player before each file). iDrive 8 is left as the fork plays it, until a car shows what its cluster lists.
+

@@ -11,6 +11,8 @@ const NOTES = {      // Kino 0.1: the first series (RideTube's notes were about 
         'Paused a while: a calm pause screen with the time left', 'YouTube mode has its own red accent'],
     '0.8': ['Movie sound: steady volume, and a dialogue boost if you like (Settings)', 'Steering wheel in a movie: a tap skips 10 s; at an episode\'s end, next episode',
         'YouTube: Sound only, for talks and music - less data, no picture'],
+    '0.9': ['Series by season: Up next, the seasons as tabs, what you watched of each', 'The next episode is looked up ahead, so it starts sooner',
+        'YouTube on iDrive 7: the title in the instrument cluster'],
 };
 const TITLE = 'What\'s new in Kino {version}';
 

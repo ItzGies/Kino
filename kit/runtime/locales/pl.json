@@ -299,5 +299,7 @@
   "Steady volume (quiet speech up, loud scenes down)": "Równa głośność (cicha mowa głośniej, głośne sceny ciszej)",
   "Steady volume + dialogue boost": "Równa głośność + wyraźniejsze dialogi",
   "Sound only": "Tylko dźwięk",
-  "Show the video": "Pokaż wideo"
+  "Show the video": "Pokaż wideo",
+  "Season {number}": "Sezon {number}",
+  "{watched} of {count} watched": "Obejrzano {watched} z {count}"
 }

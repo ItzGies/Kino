@@ -53,8 +53,8 @@ async function main() {
         d.got.length = 0;
         tap(first); await frame(600); await frame(600);
         assert.strictEqual((last('playlist') || {}).id, id('s' + SHOWS[0][0]), 'its episodes asked');
-        const eps = keys().filter((k) => /^l:\d+:/.test(k));
-        assert.strictEqual(eps.length, 8, 'eight episodes drawn: ' + eps.length);
+        const eps = keys().filter((k) => /^l:\d+:/.test(k) && !/^l:0:/.test(k) && !/season/.test(k));   // (Up next and the season tabs: test_kino_extras.js)
+        assert.strictEqual(eps.length, 8, 'season 1\'s eight episodes drawn: ' + eps.length);
     });
     await t('Library: Continue watching, My series (posters that open the episodes), Watched (not what is in progress)', async () => {
         await back(); tap('rail:wl'); await frame(600); await frame(600);
@@ -90,7 +90,7 @@ async function main() {
         assert.ok(card && card.spec && card.spec.heading === 'Kino', 'the Kino card');
         const rows = card.spec.rows();
         assert.deepStrictEqual(rows.map((r) => r[0]), ['Movies & Series', 'YouTube', 'YouTube account', 'Now playing', 'Version']);
-        assert.strictEqual(rows[1][1], 'v0.1.2', 'the YouTube service running, its version');
+        assert.strictEqual(rows[1][1], 'v0.1.3', 'the YouTube service running, its version');
         assert.deepStrictEqual(card.spec.actions().map((a) => a.label), ['Sign out of YouTube', 'Diagnostics', 'Settings']);
         s.disp.closeSheet(); await frame(300);
     });
@@ -105,7 +105,7 @@ async function main() {
         const all = sh.spec.lines().join('\n');
         assert.ok(/^Kino app \d/.test(all), all.slice(0, 200));
         assert.ok(/# MOVIES & SERIES · kn-kino-d\nConnection: yes \| player: idle\nKino movie service 0\.1\.15/.test(all), all);
-        assert.ok(/# YOUTUBE · kn-tube-d\nConnection: yes \| player: idle\nKino YouTube service \(RideTube\) 0\.1\.2/.test(all), all);
+        assert.ok(/# YOUTUBE · kn-tube-d\nConnection: yes \| player: idle\nKino YouTube service \(RideTube\) 0\.1\.3/.test(all), all);
         d.got.length = 0;
         const refresh = sh.spec.actions[0];
         assert.strictEqual(refresh.label, 'Refresh');

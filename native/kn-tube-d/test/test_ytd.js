@@ -3266,7 +3266,7 @@ async function main() {
         await sleep(20);
         assert.strictEqual(called('connect').length, 0, 'not before the wait');
         await recovered(1);
-        assert.deepStrictEqual(calls.map((x) => x.m).filter((m) => m !== 'sendButtonEvent'), ['disconnect', 'connect', 'playFile', 'setTime']);
+        assert.deepStrictEqual(calls.map((x) => x.m).filter((m) => m !== 'sendButtonEvent' && m !== 'createPlaylist' && m !== 'setCombiListMode'), ['disconnect', 'connect', 'playFile', 'setTime']);
         assert.deepStrictEqual(called('setTime')[0].a, { newTimeElapsed: 5000 });
         assert.ok(!c.evs.some((x) => x.ev === 'error' || x.ev === 'state'), 'no error, no state change: ' + JSON.stringify(c.evs));
         assert.strictEqual(ours().length, 1);
@@ -3385,7 +3385,7 @@ async function main() {
         await sleep(20);
         assert.strictEqual(called('connect').length, 0, 'not before the wait');
         await waitUntil(() => called('playFile').length === 1);
-        assert.deepStrictEqual(calls.map((x) => x.m).filter((m) => m !== 'sendButtonEvent'), ['disconnect', 'connect', 'playFile']);
+        assert.deepStrictEqual(calls.map((x) => x.m).filter((m) => m !== 'sendButtonEvent' && m !== 'createPlaylist' && m !== 'setCombiListMode'), ['disconnect', 'connect', 'playFile']);
         assert.strictEqual(path.basename(called('playFile')[0].a.path), 'audio.m4a');
         assert.ok(!c.evs.some((x) => x.ev === 'error'), JSON.stringify(c.evs));
         assert.strictEqual(ours().length, 1);
@@ -5527,6 +5527,11 @@ async function main() {
             await c.waitFor((x) => x.ev === 'state' && x.state === 'playing', 8000);
             assert.ok(yields.length >= 1, 'asked to yield');
             assert.deepStrictEqual(yields[0], { from: 'kn-tube-d', connects: 0, files: 0 }, 'before the car was asked for anything');
+            if (d.opts.sound7) {   // (iDrive 7: the cluster's list, the video playing, given before the file)
+                const cp = calls.filter((x) => x.m === 'createPlaylist');
+                assert.ok(cp.length >= 1 || logs.some((l) => /^cluster list: off/.test(l)), 'the cluster list asked (or said off)');
+                if (cp.length) assert.ok(calls.indexOf(cp[0]) < calls.findIndex((x) => x.m === 'playFile'), 'before playFile');
+            }
             assert.ok(logs.some((l) => /^hand-over: kn-kino-d was playing: stopped, the sound let go/.test(l)));
             assert.strictEqual(await kino.peerHolds(), true, 'this holds the sound');
             // the movie service plays: this stops (idle) and lets go

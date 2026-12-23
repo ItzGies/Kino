@@ -19,7 +19,7 @@ const readline = require('readline');
 const proxy = require('./proxy.js');
 
 // this service's version (component.json's: test_ytd.js checks they agree), told to the app with the diagnostics
-const VERSION = '0.1.2';   // component.json's; from ItzGies/iDrive8-RideTube's jap-ridetube-d 8.1.0 (its own numbers)
+const VERSION = '0.1.3';   // component.json's; from ItzGies/iDrive8-RideTube's jap-ridetube-d 8.1.0 (its own numbers)
 const ID_RE = /^[A-Za-z0-9_-]{11}$/;
 const isVid = (id) => typeof id === 'string' && ID_RE.test(id);   // (String(['x...']) would pass ID_RE, then break path.join)
 // the audio route on iDrive 7 (measured on the car); state/audio.json overrides them (see Audio.init)
@@ -2079,6 +2079,9 @@ function Daemon(o) {
         mine: this.opts.peerSock || path.join(path.dirname(this.opts.sock), path.basename(this.opts.sock) === 'ctl.sock' ? 'peer.sock' : path.basename(this.opts.sock, '.sock') + '.peer.sock'), theirs: this.opts.peerTheirs || undefined,
         onYield: (from) => this.yieldTo(from), holds: () => this.audio.connId !== null && this.audio.connId !== undefined });
     this.handover.guardSweep(this.audio);
+    // Kino: iDrive 7's cluster and head-up display list the video playing (kn-kino-d's hudList), given to the player
+    // just before each playFile; the iDrive 8 class keeps its own way
+    if (this.audio.a && this.opts.sound7 && !this.opts.id8) this.audio.a.preList = () => this.hudList();
     this.handover.guardSweep(this.audio.a);   // (the class inside: audio7.js behind sound7.js, the iDrive 8 one behind audio8)
     this.childFetch = !this.opts.ytRequest;
     if (this.childFetch) this.opts.ytRequest = (m, u, h, b, t) => this.fetch({ method: m, url: u, headers: h, body: b, timeoutMs: t });
@@ -4731,6 +4734,30 @@ Daemon.prototype.recover = async function () {
         await this.replayAt('underrun recovery');
     } finally {
         if (gen === this.gen) this.recovering = false;
+    }
+};
+
+// ---- the cluster's and head-up display's list (Kino, iDrive 7: kn-kino-d's hudList, for the video playing)
+// What the instrument cluster and the head-up display list for the media source (else "No entries"): set just BEFORE each
+// playFile (createPlaylist while it plays stops the sound, seen on the car). A player that refuses it: logged once, not
+// asked again until the service restarts, playback as before.
+const hudText = (s) => String(s === undefined || s === null ? '' : s).replace(/[\u0000-\u001f\u007f]+/g, ' ').trim().slice(0, 200);
+Daemon.prototype.hudList = async function () {
+    const mp = this.audio.mp, c = this.cur;
+    if (!mp || !c || this.hudOff) return;
+    const meta = readMeta(c.dir, c.id) || {};
+    const list = [{ pos: 0, id: Buffer.from(c.id, 'ascii'), metadata: [{ key: 'TITLE', value: { stringValue: hudText(meta.title && meta.title !== c.id ? meta.title : c.title || c.id) || c.id } },
+        { key: 'ARTIST', value: { stringValue: hudText(meta.channel || meta.author || '') } }] }];
+    const ok = (what, r) => { if (r && r.EntError && r.EntError !== 'OK') throw new Error(what + ' ' + r.EntError); };
+    try {
+        ok('createPlaylist', await mp.callMethod('createPlaylist', { newPlaylist: list }, 3000));
+        if (this.audio.hudMode !== mp) {
+            ok('setCombiListMode', await mp.callMethod('setCombiListMode', { combiListMode: 'COMPLETE_PLAYLIST' }, 3000));
+            this.audio.hudMode = mp;
+        }
+    } catch (e) {
+        this.hudOff = true;
+        this.log('cluster list: off (' + (e && e.message || e) + ')');
     }
 };
 

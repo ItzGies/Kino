@@ -298,5 +298,7 @@
   "Steady volume (quiet speech up, loud scenes down)": "Volume estável (falas baixas mais altas, cenas fortes mais baixas)",
   "Steady volume + dialogue boost": "Volume estável + diálogos realçados",
   "Sound only": "Só som",
-  "Show the video": "Mostrar o vídeo"
+  "Show the video": "Mostrar o vídeo",
+  "Season {number}": "Temporada {number}",
+  "{watched} of {count} watched": "{watched} de {count} vistos"
 }

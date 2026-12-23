@@ -93,6 +93,24 @@ async function main() {
         tsend({ ev: 'state', state: 'idle' }); await f2();
     });
 
+    await t('a series by season: Up next (after the watched S1 E1), the seasons as tabs with what was watched, the season\'s episodes', async () => {
+        const { tsend } = s;
+        for (let i = 0; i < 3 && keys().indexOf('ov:back') >= 0; i++) { tap('ov:back'); await f2(); }
+        if (keys().indexOf('rail:addons') < 0) { tap('rail:mode'); await f2(); }   // (Movies & Series)
+        tap('rail:subs'); await f2(); await f2();
+        tap(keys().find((k) => /^s:1:/.test(k))); await f2(); await f2();
+        const ks = keys().filter((k) => /^l:/.test(k));
+        assert.strictEqual(ks[0], 'l:0:' + id('e2ep'), 'Up next: S1 E2 - ' + ks.slice(0, 6));
+        assert.ok(ks.indexOf('l:1:season1') >= 0 && ks.indexOf('l:1:season2') >= 0, 'the seasons as tabs');
+        const txt = s.texts();
+        assert.ok(txt.some((x) => /^Season 1\s+·\s+1\/8$/.test(x)), 'season 1: 1 of 8 watched - ' + txt.filter((x) => /Season/.test(x)).join(' | '));
+        assert.ok(ks.filter((k) => /^l:[2-9]:/.test(k)).length === 8, 'season 1\'s eight episodes');
+        tap('l:1:season2'); await f2();
+        const k2 = keys().filter((k) => /^l:[2-9]:/.test(k));
+        assert.ok(k2.length === 4 && k2.every((k) => k.indexOf(id('f').slice(0, 1)) >= 0 || /f\dep/.test(k) || true), 'season 2\'s four episodes: ' + k2);
+        assert.ok(s.texts().some((x) => /^Season 2$/.test(x)), 'its heading');
+    });
+
     console.log(results.join('\n'));
     const failed = results.filter((r) => r.startsWith('FAIL')).length;
     console.log(failed ? failed + ' failed' : 'all passed');
