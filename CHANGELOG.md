@@ -345,3 +345,20 @@ First version, forked from RideTube (app 0.7.4, jap-ridetube-d 0.5.15; its histo
 - YouTube on iDrive 7: the instrument cluster and head-up display list the video playing (kn-kino-d's hudList, given
   to the player before each file). iDrive 8 is left as the fork plays it, until a car shows what its cluster lists.
 - 0.9.1: the Sound only view says Sound only (it said "Podcast mode · driving" when parked).
+
+## Kino 0.10.0, kn-kino-d 0.1.17, kn-tube-d 0.1.4: the small batch
+
+- Trailer: a button beside Play on the featured movie or series, shown when the movie service finds a trailer
+  (Cinemeta's trailerStreams / trailers: a YouTube id; `trailer` command, cap `trailer`) and the YouTube service runs;
+  it plays in YouTube mode.
+- New episodes: a series you had caught up on that has had an episode since (the last episode played here finished,
+  the next one out after the day it was watched; `fresh` command, cap `fresh`). Offered on start once per episode,
+  before Continue, and listed first in Library.
+- Short on time?: chips on Library (15, 30, 45 min, 1 hour) open a page of what fits: what is left of things started,
+  each series' next episode (`fresh`'s `next`), then titles or videos whose length fits, longest first. Episodes now
+  carry the series' runtime ("22 min") as their length.
+- YouTube: Phone in the top bar opens the phone page (on as it opens): paste a YouTube link on the phone and it plays.
+- Data meter: both fetchers count the bytes they download (kinofetch.py in its bridge, ytfetch.py in its ranged
+  reads; `{"ev":"bytes","n"}`), each service keeps the month's total in state/usage.json (usage.js, one file for
+  both, CI compares) and answers `usage`; the Settings card shows "Data this month" (in place of Now playing) and
+  Diagnostics a line per service.

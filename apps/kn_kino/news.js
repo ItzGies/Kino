@@ -13,6 +13,9 @@ const NOTES = {      // Kino 0.1: the first series (RideTube's notes were about 
         'YouTube: Sound only, for talks and music - less data, no picture'],
     '0.9': ['Series by season: Up next, the seasons as tabs, what you watched of each', 'The next episode is looked up ahead, so it starts sooner',
         'YouTube on iDrive 7: the title in the instrument cluster'],
+    '0.10': ['Trailer: on a featured movie or series, played on the YouTube side', 'New episodes: a series you caught up on says when a new one is out',
+        'Short on time? Library shows what fits in 15 minutes to an hour', 'YouTube: send a link from your phone with Phone at the top',
+        'Settings shows the data Kino used this month'],
 };
 const TITLE = 'What\'s new in Kino {version}';
 

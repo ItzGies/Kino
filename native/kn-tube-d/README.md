@@ -207,6 +207,7 @@ App → daemon (every `case` of `onLine` in `ytd.js`, no more, no fewer: `test_y
 | `{"cmd":"auto_download","max":N}` | 0.5.0, cap `download`: auto-downloads (kept in `state/autodl.json`; absent: off): `max` 0 (off) to 10, the newest Subscriptions videos not watched to the end (no Shorts, live or members-only videos, up to 1 hour), looked for every 30 min while signed in and on Wi-Fi (the uplink lease's `wlan*`: never on phone data, never with no lease) → `{"ev":"auto_download","max"}`. Their items carry `auto: true`; one goes once watched, when newer videos push it out, or when `max` goes down |
 | `{"cmd":"proxy","mode":"store\|off"}` | 0.5.3, cap `proxy`: the app's "Use the MGU Store's proxy" switch. `store` (the default) uses the Store's proxy when one is set there, `off` goes direct; kept in `state/proxy.json` → `{"ev":"proxy","mode","store"}` (`store`: whether the Store has a proxy set, a wrong one included; also sent when that changes, so the app's switch can follow the Store until the user flips it). Any other mode: `error` `bad proxy mode`. Only on or off: the address is the Store's alone (below, "Through the MGU Store's proxy"), so no client of the socket can send the account's traffic somewhere else |
 | `{"cmd":"diag"}` | → `diag`: `{"ev":"diag","version","ready","lines":[..]}`, the app's Settings > Diagnostics page (lines of text, `# ` starts a section: the sound's start and what the car answered, the files, the log's last lines) |
+| `{"cmd":"usage"}` | → `usage`: `{"ev":"usage","month","bytes","trip","last"}`, the data the fetcher downloaded (Kino's data meter, cap `usage`; `usage.js`, `state/usage.json`) |
 | `{"cmd":"nosound"}` | iDrive 8: the way that plays now gave no sound: it is left out and the same video goes on with the next way, from where it was |
 | `{"cmd":"soundreset"}` | iDrive 8: forgets the way kept and the ways left out → `state` |
 
@@ -225,6 +226,7 @@ Daemon → app:
   iDrive 8, once a play was tried: `"snd":{route, name, kept, silent}` too (the way to sound found by trying).
 - `{"ev":"note","msg"}`: a line for the preparing screen (iDrive 8: what the search for sound is trying).
 - `{"ev":"diag","version","ready","lines":[..]}`: the answer to `diag`.
+- `{"ev":"usage","month","bytes","trip","last"}`: the answer to `usage` (bytes this month, since the service started, the month before).
 - `{"ev":"time","elapsed","total"}` (ms, ≤ 4/s).
 - `{"ev":"results","q","items":[item]}` (`meta: ["12K views"]` when there is a view count). 8.1.0: `channels`
   `[{id,title,handle,sub}]`, the channels it found (at most 5; absent: none); `more: true`, it has a next page. The

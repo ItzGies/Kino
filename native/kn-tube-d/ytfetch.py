@@ -153,7 +153,37 @@ def cert_time_hook(yt_dlp):
     rh._make_sslcontext = make_sslcontext
 
 
+# the bytes of video and sound downloaded (Kino 0.10: the app's data meter), said as {ev: bytes, n} every NET_EVERY s
+# once a download has begun, and before the end; the daemon adds them to state/usage.json (usage.js)
+NET_EVERY = 10
+_net = {'n': 0, 'ticking': False}
+_net_lock = threading.Lock()
+
+
+def _net_ticker():
+    while True:
+        time.sleep(NET_EVERY)
+        net_flush()
+
+
+def net_count(n):
+    with _net_lock:
+        _net['n'] += n
+        start = not _net['ticking']
+        _net['ticking'] = True
+    if start:
+        threading.Thread(target=_net_ticker, daemon=True).start()
+
+
+def net_flush():
+    with _net_lock:
+        n, _net['n'] = _net['n'], 0
+    if n:
+        emit(ev='bytes', n=n)
+
+
 def fail(msg):
+    net_flush()
     emit(ev='error', msg=str(msg)[-500:])
     os._exit(1)  # the other thread may sit in a socket read
 
@@ -340,6 +370,7 @@ class Source:
                     b = r.read(min(1 << 16, e - s - len(out)))
                     if not b:
                         raise OSError(f'short read at {s + len(out)} of {s}-{e}')
+                    net_count(len(b))
                     out += b
             except BaseException:
                 self.close()
@@ -1099,6 +1130,7 @@ def ranged_get(url, headers, dst, total, on_chunk=None, conns=AUDIO_CONNS, first
                         b = r.read(min(1 << 16, e - pos))
                         if not b:
                             raise OSError(f'short read at {pos} of {s}-{e}')
+                        net_count(len(b))
                         os.pwrite(fd, b, pos)
                         pos += len(b)
                 return
@@ -1942,6 +1974,7 @@ def fetch_stream(a, meta, plan, audio, done_a):
         ta.join()
         if not done_a:
             fail('audio: unfinished')
+    net_flush()
     emit(ev='done')
     return 0
 
@@ -2065,6 +2098,7 @@ def fetch(a):
     ta.join()
     if not done_a:
         fail('audio: unfinished')
+    net_flush()
     emit(ev='done')
     sys.stdout = _out
     return 0

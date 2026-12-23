@@ -17,9 +17,10 @@ const crypto = require('crypto');
 const cp = require('child_process');
 const readline = require('readline');
 const proxy = require('./proxy.js');
+const usage = require('./usage.js');   // Kino 0.10: the data this service downloaded (the app's data meter); kn-kino-d's file
 
 // this service's version (component.json's: test_ytd.js checks they agree), told to the app with the diagnostics
-const VERSION = '0.1.3';   // component.json's; from ItzGies/iDrive8-RideTube's jap-ridetube-d 8.1.0 (its own numbers)
+const VERSION = '0.1.4';   // component.json's; from ItzGies/iDrive8-RideTube's jap-ridetube-d 8.1.0 (its own numbers)
 const ID_RE = /^[A-Za-z0-9_-]{11}$/;
 const isVid = (id) => typeof id === 'string' && ID_RE.test(id);   // (String(['x...']) would pass ID_RE, then break path.join)
 // the audio route on iDrive 7 (measured on the car); state/audio.json overrides them (see Audio.init)
@@ -38,7 +39,7 @@ const THUMB_SIZES = { 57600: [160, 90], 230400: [320, 180] };
 const BUILT = '2026-12-23';
 // what `hello` says this build answers for real. The frozen names: health, related, hist (feed hist|liked), ytdlp,
 // remote, proxy, stream, download (library, download, remove, auto_download). A package adds its name here (through the integrator) once its command works
-const CAPS = ['related', 'hist', 'health', 'remote', 'ytdlp', 'download', 'proxy', 'loop', 'more'];
+const CAPS = ['related', 'hist', 'health', 'remote', 'ytdlp', 'download', 'proxy', 'loop', 'more', 'usage'];   // usage: the data meter (Kino 0.10, kn-tube-d 0.1.4)
 const LANG_RE = /^[a-z]{2}$/, REGION_RE = /^[A-Z]{2}$/;   // hello's lang ("ru") and region ("RU")
 // the log relay (send_logs posts <REPORT_URL>/v1/report): the only place reports go. MGU_YT_REPORT_URL or opts.reportUrl override it
 const REPORT_URL = 'https://ridetube-logs.ridetube-relay.workers.dev';
@@ -2972,6 +2973,12 @@ Daemon.prototype.codeLines = function () {
     return out;
 };
 /* The page's lines: '# ' starts a section. The sound first (what stops a play), then the files, the picture, the log. */
+// the data downloaded by this service's fetcher (usage.js, state/usage.json)
+Daemon.prototype.usageOf = function () {
+    if (!this.usageN) this.usageN = new usage.Usage(path.join(this.opts.stateDir, 'usage.json'), this.opts.now);
+    return this.usageN;
+};
+Daemon.prototype.usageAdd = function (n) { try { this.usageOf().add(n); } catch (e) { this.log('usage: ' + e.message); } };
 Daemon.prototype.diagLines = async function () {
     const a = this.audio, d = a.diag, o = this.opts, out = [];
     const yn = (v) => (v === null || v === undefined ? 'unknown' : v ? 'yes' : 'NO');
@@ -3002,6 +3009,7 @@ Daemon.prototype.diagLines = async function () {
             sl.forEach((l) => out.push(l));
         }
     }
+    { const u = this.usageOf().event(); out.push('Data downloaded: ' + usage.human(u.bytes) + ' this month (' + u.month + '), ' + usage.human(u.trip) + ' since the service started'); }
     out.push('# Sound');
     out.push(d.ready ? (d.mp && d.mp.available === false ? 'The car\'s audio manager answers; its media player "' + d.mp.instance + '" does NOT (a play fails there).'
         : 'Ready: the car\'s audio manager and player answer.')
@@ -3305,6 +3313,7 @@ Daemon.prototype.onLine = function (line) {
     case 'channel': return this.account.channel(m.id);
     case 'uploads': return this.account.uploads(m.id, m.more === true);
     case 'diag': return this.sendDiag();
+    case 'usage': return this.emit(this.usageOf().event());   // (Kino's data meter: the Settings card)
     case 'nosound': return this.noSound();
     case 'soundreset': if (this.audio.sound || this.opts.id8) { this.audio.snd().reset(); this.log('sound: started over (nothing kept, nothing left out)'); } return this.sendState();
     case 'playlists': return this.account.playlists();
@@ -3564,7 +3573,8 @@ Daemon.prototype.pumpDownload = function () {
     readline.createInterface({ input: child.stdout }).on('line', (l) => this.guard(() => {
         let e;
         try { e = JSON.parse(l); } catch (x) { return; }
-        if (e.ev === 'error') {
+        if (e.ev === 'bytes') this.usageAdd(e.n);
+        else if (e.ev === 'error') {
             err = String(e.msg);
             if (/^vp9:/.test(err) && !this.avc1Only) { this.setAvc1(); this.log('download: ' + err + ' - H.264 only from now on'); }
         } else if (e.ev === 'video' && Number(e.pct) >= 0 && this.dl === d) {
@@ -4160,6 +4170,8 @@ Daemon.prototype.fetchVideo = function (id, dir, how, at) {
                 this.log('fetch ' + id + ': the whole video on flash: ' + m.why);
             } else if (m.ev === 'trim') {
                 c.trimMs = Number(m.ms) || 0;
+            } else if (m.ev === 'bytes') {
+                this.usageAdd(m.n);
             } else if (m.ev === 'net') {
                 this.log('fetch ' + id + ': ' + (m.ok ? 'the link is back after ' + m.tries + ' tries' : 'no link (' + m.msg + '), trying again'));
             } else if (m.ev === 'meta') {

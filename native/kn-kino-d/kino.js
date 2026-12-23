@@ -30,7 +30,9 @@ const BAD_RE = /\b(hevc|[xh]\.?265|av1|vp9|10.?bit|hi10p?|hdr(?:10)?\+?|dolby.?v
 const LANG3 = { en: 'eng', fr: 'fre', nl: 'dut', de: 'ger', es: 'spa', it: 'ita', pt: 'por', ru: 'rus', zh: 'chi', ko: 'kor',
     pl: 'pol', ro: 'rum', sv: 'swe', da: 'dan', fi: 'fin', nb: 'nor', cs: 'cze', hu: 'hun', tr: 'tur', el: 'gre', ar: 'ara',
     he: 'heb', ja: 'jpn', uk: 'ukr', bg: 'bul', hr: 'hrv', sk: 'slo', sl: 'slv', th: 'tha', vi: 'vie', id: 'ind' };
-const KINO_CAPS = ['related', 'remote', 'proxy', 'loop', 'subs', 'subs_toggle', 'kino', 'sound_level'];   // sound_level: Steady volume, Dialogue boost (0.1.16)
+const KINO_CAPS = ['related', 'remote', 'proxy', 'loop', 'subs', 'subs_toggle', 'kino', 'sound_level', 'trailer', 'fresh', 'usage'];   // sound_level: Steady volume, Dialogue boost (0.1.16); trailer, fresh (New episodes), usage (the data meter): 0.1.17
+const FRESH_SERIES = 8;   // New episodes: this many of the series played most recently are looked at
+const YT_RE = /^[A-Za-z0-9_-]{11}$/;
 
 function key(s) {
     return crypto.createHash('sha1').update(String(s)).digest('base64').replace(/\+/g, '-').replace(/\//g, '_').slice(0, 11);
@@ -353,11 +355,51 @@ Kino.prototype.episodeItems = async function (sk) {
         const name = str(v.name || v.title, 100);
         const k = this.put(key('ep:' + v.id), { t: 'ep', sid: v.id, type: 'series', series: sk, name: s.name, label: s.name + ' ' + se,
             img: /^https:\/\//.test(v.thumbnail || '') ? v.thumbnail : s.img, pimg: s.pimg || null });
-        return { id: k, title: se + (name ? ' \u00b7 ' + name : ''), channel: s.name, duration_s: null,
+        return { id: k, title: se + (name ? ' \u00b7 ' + name : ''), channel: s.name, duration_s: runtimeS(v.runtime) || runtimeS(m.runtime),   // (the series' runtime when the episode has none: "22 min")
             meta: v.released ? [String(v.released).slice(0, 10)] : [] };
     });
     this.episodes[sk] = items.map((i) => i.id);
     return items;
+};
+// a title's trailer on YouTube (Kino 0.10: the Trailer button, played by kn-tube-d): Cinemeta's trailerStreams or
+// trailers; an episode asks for its series'. {ev: trailer, id, yt: an 11-character video id | null}
+Kino.prototype.trailer = async function (id) {
+    const e = this.keys[id], base = e && (e.t === 'ep' ? this.keys[e.series] : e);
+    if (!base || (base.t !== 'movie' && base.t !== 'series')) return this.d.emit({ ev: 'trailer', id: String(id), yt: null });
+    try {
+        const m = await this.meta(base);
+        const ts = (Array.isArray(m.trailerStreams) ? m.trailerStreams : []).map((x) => x && x.ytId);
+        const tr = (Array.isArray(m.trailers) ? m.trailers : []).filter((x) => x && (!x.type || x.type === 'Trailer')).map((x) => x.source);
+        return this.d.emit({ ev: 'trailer', id: id, yt: ts.concat(tr).find((x) => typeof x === 'string' && YT_RE.test(x)) || null });
+    } catch (x) { return this.d.emit({ ev: 'trailer', id: id, yt: null, error: 'feed offline' }); }
+};
+// New episodes (Kino 0.10): a series you had caught up on that has had an episode since. Of the series played most
+// recently: the last episode played here was finished, and the one after it came out after the day it was watched
+// (not one that was already out when you stopped). Newest first: {ev: fresh, items: [episode items], next: [the next
+// episode of each of those series, out already, in the order played: "I have 20 minutes"]}
+Kino.prototype.fresh = async function () {
+    const p = this.d.positions(), last = {}, order = [];
+    Object.keys(p).sort((a, b) => (p[b].at || 0) - (p[a].at || 0)).forEach((id) => {
+        const e = this.keys[id];
+        if (!e || e.t !== 'ep' || !this.keys[e.series] || last[e.series]) return;
+        last[e.series] = id;
+        order.push(e.series);
+    });
+    const out = [], next = [], now = Date.now();
+    for (const sk of order.slice(0, FRESH_SERIES)) {
+        const r = p[last[sk]];
+        if (!r || !r.done) continue;
+        let eps;
+        try { eps = await this.episodeItems(sk); } catch (x) { continue; }
+        const i = eps.findIndex((x) => x.id === last[sk]), nx = i >= 0 ? eps[i + 1] : null;
+        if (!nx || p[nx.id]) continue;
+        const rel = Date.parse((nx.meta && nx.meta[0]) || ''), day = Date.parse(new Date(r.at || 0).toISOString().slice(0, 10));
+        if (rel > now) continue;
+        next.push(nx);
+        if (rel > day) out.push({ it: nx, rel: rel });
+    }
+    out.sort((a, b) => b.rel - a.rel);
+    return this.d.emit({ ev: 'fresh', items: out.map((x) => x.it), next: next });
 };
 Kino.prototype.playlists = function () {
     const p = this.d.positions(), seen = {}, out = [];
@@ -540,6 +582,8 @@ function install(Daemon, Account, h) {
         case 'playlists': return k.playlists();
         case 'playlist': return k.playlist(id);
         case 'related': return k.related(id);
+        case 'trailer': return k.trailer(id);
+        case 'fresh': return k.fresh();
         case 'audio_lang': return this.kinoAudioLang(m.lang, m.now === true);
         case 'sound_level': return this.kinoSoundLevel(m.level, m.now === true);
         case 'thumb': return m.kind === 'poster' ? this.posterThumb(id) : this.thumb(id);

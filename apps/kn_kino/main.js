@@ -107,7 +107,7 @@ const SEARCH_MS = 8000;                                  // a search with no ans
 const SUGGEST = ['Star Wars', 'Batman', 'Pixar', 'James Bond', 'Friends', 'Top Gear'];   // Kino: titles (the catalogs search names)
 const SLOTS = ['BTN_S1', 'BTN_S2', 'BTN_S3', 'BTN_S4', 'BTN_S5', 'BTN_S6'];
 const TABS = ['home', 'subs', 'wl'];   // (Kino: My series is part of Library)
-const KINO_NAMES = { home: 'Movies', subs: 'Series', wl: 'Library', pl: 'My series', list: 'Episodes', results: 'Results', hist: 'History', health: 'Health check', remote: 'Phone remote', library: 'On this car', addons: 'Addons', channel: 'Channel' };
+const KINO_NAMES = { home: 'Movies', subs: 'Series', wl: 'Library', pl: 'My series', list: 'Episodes', results: 'Results', hist: 'History', health: 'Health check', remote: 'Phone remote', library: 'On this car', addons: 'Addons', channel: 'Channel', fits: 'Short on time?' };
 // (YouTube mode: the same pages, YouTube's words)
 const TUBE_NAMES = Object.assign({}, KINO_NAMES, { home: 'Home', subs: 'Subscriptions', pl: 'Playlists', list: 'Playlist' });
 let NAMES = KINO_NAMES;   // the mode's (main.js setTube)
@@ -233,7 +233,7 @@ mgu.run({
             c.on('down', () => { mdl.setConnected(false); if (remote && mdl === model) remote.down(); changed(); });
             c.on('msg', (m) => {
                 mdl.onMsg(m);
-                if (m.ev === 'hello') mdl.loop(repeatOn());   // Repeat holds per connection on the service: said again on each hello
+                if (m.ev === 'hello') { mdl.loop(repeatOn()); mdl.askFresh(true); }   // Repeat holds per connection on the service: said again on each hello; (Kino) New episodes asked
                 if (remote && mdl === model) remote.onMsg(m);
                 if (m.ev === 'error') log.warn(name + ': ' + m.msg);
                 if (m.ev === 'state') log.info(name + ': ' + m.state + (m.id ? ' ' + m.id : ''));
@@ -254,6 +254,23 @@ mgu.run({
             if (continueOffered || Date.now() - startedAt > 30000) return;
             if (settings.get('continue_card') === false || !ctx.sheet || mode !== 'home') { continueOffered = true; return; }
             if (kinoModel.active() || tubeModel.active()) { continueOffered = true; return; }
+            if (kinoModel.connected && kinoModel.can('fresh') && kinoModel.fresh === null && Date.now() - startedAt < 8500) return;   // (its answer first: the 9 s try)
+            const { cardSheet } = require('./kit/sheet');
+            // a New episode of a series you had caught up on: offered once per episode, before Continue
+            const seen = (settings.get('fresh_seen') || []).filter((x) => typeof x === 'string');
+            const nw = (kinoModel.fresh || []).find((r) => seen.indexOf(r.id) < 0);
+            if (nw) {
+                continueOffered = true;
+                settings.set('fresh_seen', seen.concat(nw.id).slice(-40));
+                log.info('continue: a new episode offered');
+                ctx.sheet(cardSheet({
+                    title: 'New episode', heading: String(nw.channel || nw.title || ''), subtitle: () => translate('Out since you caught up'),
+                    rows: [['Episode', String(nw.title || '')]].concat(nw.meta && nw.meta[0] ? [['Out', String(nw.meta[0])]] : []),
+                    actions: [{ label: 'Not now', run: () => 'close' },
+                        { label: 'Play', primary: true, run: () => { setTube(false); play(nw.id, nw); return 'close'; } }],
+                }));
+                return;
+            }
             const left = [[kinoModel, false], [tubeModel, true]].map((p) => {
                 const r = (p[0].resume || [])[0], at = r && p[0].pos[r.id];
                 return r && at && at.total > 0 && Date.now() - (at.at || 0) < 7 * 86400000 ? { r: r, p: at, tube: p[1] } : null;
@@ -261,7 +278,6 @@ mgu.run({
             if (!left.length) return;
             continueOffered = true;
             const c = left[0];
-            const { cardSheet } = require('./kit/sheet');
             log.info('continue: offered ' + (c.tube ? 'YouTube' : 'Movies & Series'));
             ctx.sheet(cardSheet({
                 title: 'Continue', heading: String(c.r.title || ''), subtitle: () => translate(c.tube ? 'YouTube' : 'Movies & Series'),
@@ -1214,7 +1230,7 @@ mgu.run({
         const PAGES = {};
         // while something plays: back to the player (the bar's Now playing, where the kit runs the screen)
         const PLAYING = ['player', 'Playing', (cv, x, y, c) => { [10, 20, 14].forEach((h, k) => cv.roundRect(x - 15 + k * 11, y + 8 - h, 8, h + 8, 2, c)); }];
-        const railSel = () => (mode === 'results' ? 'search' : mode === 'channel' ? 'subs' : mode === 'list' || mode === 'pl' ? 'wl' : mode === 'signin' ? 'home' : mode);   // the entry lit
+        const railSel = () => (mode === 'results' ? 'search' : mode === 'channel' ? 'subs' : mode === 'list' || mode === 'pl' || mode === 'fits' ? 'wl' : mode === 'signin' ? 'home' : mode);   // the entry lit
         // Settings: the kit's settings sheet drawn over the page (where the kit runs the screen), else the HMI's own screen
         // the top bar's Settings: a card (both services, the YouTube account, Now playing) with Diagnostics and Settings
         let menuArmed = 0;
@@ -1224,13 +1240,13 @@ mgu.run({
             if (!ctx.sheet) return ui.open('SETTINGS');   // (the HMI's own settings list)
             const svc = (m) => (!m.connected ? translate('Not running') : m.service ? 'v' + m.service : translate('Running'));   // (a running service: its version)
             const signedIn = () => tubeModel.auth.state === 'signed_in';
-            const playing = () => { const m = kinoModel.active() ? kinoModel : tubeModel.active() ? tubeModel : null; return m ? m.title || m.id : translate('Nothing'); };
+            models.forEach((m) => m.askUsage());   // (the data meter: each service counts what it downloaded)
             ctx.sheet(cardSheet({
                 title: 'Settings', heading: 'Kino',
                 subtitle: () => translate(tube ? 'YouTube' : 'Movies & Series'),
                 rows: () => [['Movies & Series', svc(kinoModel)], ['YouTube', svc(tubeModel)],
                     ['YouTube account', !tubeModel.connected ? '-' : translate(signedIn() ? 'Signed in' : 'Not signed in')],
-                    ['Now playing', playing()], ['Version', mgu.SPEC.version]],
+                    ['Data this month', dataMonth()], ['Version', mgu.SPEC.version]],
                 actions: () => (tubeModel.connected ? [signedIn()
                     ? { label: menuArmed > Date.now() ? 'Press again to sign out' : 'Sign out of YouTube', color: '#ff6b6b', run: () => {
                         if (menuArmed > Date.now()) { menuArmed = 0; tubeModel.signOut(); return null; }
@@ -1242,6 +1258,13 @@ mgu.run({
                         { label: 'Settings', primary: true, run: () => { ctx.sheet(settingsSheet()); return null; } }]),
             }));
             return undefined;
+        }
+        // the data both services downloaded this month (cap usage): "3.4 GB"; "-" before either has answered
+        function dataMonth() {
+            const us = models.map((m) => m.usage).filter(Boolean);
+            if (!us.length) return '-';
+            const b = us.reduce((s, u) => s + u.bytes, 0);
+            return b >= 1e9 ? (b / 1e9).toFixed(1) + ' GB' : Math.round(b / 1e6) + ' MB';
         }
         // Settings > Diagnostics: what the app and both services say, as pages of text to read or photograph (the car
         // has no log to send). The services are asked when it opens and on Refresh; each answers with its own lines.
@@ -1277,8 +1300,9 @@ mgu.run({
         // there); it is drawn after the page, over the hero's picture
         function topBar(cv, draw) {
             const sel = railSel(), y = TOPB, cy = y + BAR_H / 2 + 2;
-            const pages = [['home', NAMES.home], ['subs', NAMES.subs], ['wl', 'Library']].concat(model.can('kino') ? [['addons', 'Addons']] : []);
+            const pages = [['home', NAMES.home], ['subs', NAMES.subs], ['wl', 'Library']].concat(model.can('kino') ? [['addons', 'Addons']] : tube && model.can('remote') && remote ? [['remote', 'Phone']] : []);
             const go = (m) => () => (m === 'settings' ? openSettings() : m === 'mode' ? setTube(!tube)
+                : m === 'remote' ? (show('remote'), remote.state.on || remote.state.asking ? undefined : remote.toggle())   // (YouTube: share a link from the phone; on as it opens)
                 : m === 'player' && !model.active() && otherPlaying() ? (setTube(!tube), show('player')) : show(m === 'search' ? 'results' : m));
             const glyph = (m) => (RAIL.concat(RAIL_MORE).find((e) => e[0] === m) || [])[2];
             if (draw) {
@@ -1400,7 +1424,29 @@ mgu.run({
             cv.roundRect(tx, by, bw, 64, 32, f ? '#ffffff' : C.red);
             if (r.pl) listGlyph(cv, tx + 40, by + 32, 26, f ? C.bg : '#ffffff'); else tri(cv, tx + 42, by + 32, 26, f ? C.bg : '#ffffff');
             cv.text(bt, tx + 70, by + 42, 26, f ? C.bg : '#ffffff', LITB);
+            const tr = heroTrailer(cv, r, y);   // (Kino 0.10) Trailer, beside Play: played on the YouTube side
+            if (tr) {
+                const ft = tr.key === focusKey;
+                cv.roundRect(tr.x, tr.y, tr.w, tr.h, 32, ft ? '#ffffff' : '#ffffff26');
+                tri(cv, tr.x + 40, tr.y + 32, 22, ft ? C.bg : '#ffffff');
+                cv.text(translate('Trailer'), tr.x + 66, tr.y + 42, 26, ft ? C.bg : '#ffffff', LITB);
+            }
             return { x: tx, y: by, w: bw, h: 64 };
+        }
+        // the hero's Trailer button: a movie's or a series' trailer the movie service found (trailers[id]: a YouTube
+        // id), shown only with the YouTube service running; null otherwise
+        function heroTrailer(cv, r, y, key) {
+            if (tube || !model.can('trailer') || !tubeModel.connected || typeof kinoModel.trailers[r.id] !== 'string') return null;
+            const tx = X0 + 6, bt = r.pl ? translate('Episodes') : translate('Play'), bw = cv.textWidth(bt, 26, LITB) + 104;
+            return { x: tx + bw + 18, y: y + HERO_H - 92, w: cv.textWidth(translate('Trailer'), 26, LITB) + 96, h: 64, key: key || heroTrailerKey };
+        }
+        let heroTrailerKey = null;
+        function playTrailer(r) {
+            const yt = kinoModel.trailers[r.id];
+            if (typeof yt !== 'string') return;
+            log.info('trailer: ' + r.id + ' -> YouTube ' + yt);
+            setTube(true);
+            play(yt, { id: yt, title: String(r.title || '') + ' \u00b7 ' + translate('Trailer'), channel: translate('Trailer'), duration_s: null });
         }
         // behind the hero: its wide picture across the page (and under the top bar), darkened towards the left and the
         // bottom so the text reads, scrolling away with it
@@ -1630,7 +1676,7 @@ mgu.run({
                     return;
                 }
                 if (sc.chips) {   // a row of tabs (a series' seasons): pills, one target each
-                    rows.push({ chips: true, items: sc.items, all: sc.items, y, h: CHIPS_H, title: null }); y += CHIPS_H;
+                    rows.push({ chips: true, items: sc.items, all: sc.items, y, h: CHIPS_H, title: null, label: sc.label || null }); y += CHIPS_H;
                     return;
                 }
                 const poster = isPosterSec(sc);
@@ -1662,13 +1708,22 @@ mgu.run({
                 const y = ys[ri], shown = vis[ri], n = row.items.length, ty = y + (row.title ? HEAD_H : 0);
                 if (row.hero) {   // the hero: one target, its Play / Episodes button (the knob lands on it)
                     const r = row.items[0], key = letter + ':' + ri + ':' + r.id;
+                    if (model.can('trailer')) model.askTrailer(r.id);   // (asked once per title: the button shows when there is one)
+                    heroTrailerKey = letter + ':' + ri + ':trailer';
                     if (shown) drawHero(cv, r, y, key, row.label);
                     const run = r.pl ? () => openPlaylist(r) : () => play(r.id, r, row.all);
-                    if (cv.own) { cv.target(X0, y, W - X0 - 20, HERO_H, run, key, 26); where[key] = { ri, i: 0 }; }
+                    const tr = heroTrailer(cv, r, y, heroTrailerKey);
+                    // the hero's target first (the knob starts on Play); with a Trailer button it ends where that begins
+                    if (cv.own) { cv.target(X0, y, (tr ? tr.x - 8 : W - 20) - X0, HERO_H, run, key, 26); where[key] = { ri, i: 0 }; }
+                    if (cv.own && tr) cv.target(tr.x - 4, tr.y - 4, tr.w + 8, tr.h + 8, () => playTrailer(r), tr.key, 34);
                     return;
                 }
                 if (row.chips) {   // tabs: the picked one in the accent, the focused one white
                     let x = X0;
+                    if (row.label) {   // (a word before the pills: "Short on time?")
+                        if (shown) cv.text(row.label, x, y + 42, 24, C.dim, LIT);
+                        x += cv.textWidth(row.label, 24, LIT) + 22;
+                    }
                     row.items.forEach((c, i) => {
                         const key = letter + ':' + ri + ':' + c.id, f = key === focusKey, w = cv.textWidth(c.title, 24, LITB) + 52;
                         if (shown) {
@@ -1809,7 +1864,10 @@ mgu.run({
             const wl = model.feeds.wl, hist = model.feeds.hist, pls = model.pls;
             const going = (wl && wl.items) || [], ids = new Set(going.map((r) => r.id));
             const series = (pls && pls.items) || [], done = ((hist && hist.items) || []).filter((r) => !ids.has(r.id));
-            const secs = [];
+            const secs = [], fresh = model.fresh || [];
+            model.askFresh();
+            if (going.length || series.length) secs.push(minuteChips());
+            if (fresh.length) secs.push({ title: translate('New episodes'), sub: translate('Out since you caught up'), items: fresh.slice(0, SHELF_MAX) });
             if (going.length) secs.push({ title: translate('Continue watching'), items: going.slice(0, SHELF_MAX) });
             if (series.length) secs.push({ title: translate('My series'), sub: count(series.length, '{count} series', '{count} series'), items: series, pl: true });
             if (done.length) secs.push({ title: translate('Watched'), items: done.slice(0, SHELF_MAX) });
@@ -1821,6 +1879,7 @@ mgu.run({
         function drawTubeLibrary(cv) {
             const f = model.feeds, pls = model.pls, secs = [];
             const shelf = (key, title) => { const x = f[key]; if (x && x.items && x.items.length) secs.push({ title: translate(title), sub: count(x.items.length, '{count} videos', '{count} videos'), items: shown(x.items).slice(0, SHELF_MAX) }); };
+            if (['wl', 'hist', 'liked', 'home', 'subs'].some((k) => f[k] && f[k].items && f[k].items.length)) secs.push(minuteChips());
             shelf('wl', 'Watch later');
             shelf('hist', 'History');
             shelf('liked', 'Liked videos');
@@ -1829,6 +1888,42 @@ mgu.run({
             const loading = ['wl', 'hist'].some((k) => !f[k] || f[k].loading) || !pls || pls.loading;
             return say(cv, loading ? message('Loading {name}...', { name: translate('Library') }) : translate('Nothing here yet'), loading ? null : translate('Watch later, History, Liked videos and your playlists show here'));
         }
+        // "I have 20 minutes" (Kino 0.10): Library's chips open a page of what fits in that time: what is left of things
+        // started, the next episodes of your series, then the videos or titles whose length fits - longest first, so
+        // the time is used well. Lengths come from the services (episodes: the series' runtime).
+        const MINUTES = [15, 30, 45, 60];
+        let fitsMin = 30;
+        function minuteChips() {
+            return { chips: true, label: translate('Short on time?'), items: MINUTES.map((n) => ({ id: 'min' + n, title: n === 60 ? translate('1 hour') : message('{minutes} min', { minutes: n }),
+                sel: mode === 'fits' && fitsMin === n, act: () => { fitsMin = n; if (mode !== 'fits') { show('fits'); vs('fits').sy = 0; } changed(); } })) };
+        }
+        function fitsSections() {
+            const lim = fitsMin * 60, seen = new Set(), take = (rows) => rows.filter((x) => x.left > 0 && x.left <= lim + 60 && !seen.has(x.r.id) && !x.r.live && !x.r.short && seen.add(x.r.id))
+                .sort((a, b) => b.left - a.left).map((x) => x.r);
+            const feedItems = (keys) => [].concat(...keys.map((k) => { const f = model.feeds[k]; return f ? (f.items || []).concat(...(f.shelves || []).map((s) => s.items)) : []; }));
+            const finish = take(model.resume.map((r) => { const p = model.pos[r.id]; return { r, left: p ? (p.total - p.ms) / 1000 : 0 }; }));
+            const secs = [minuteChips()];
+            if (finish.length) secs.push({ title: translate('Finish what you started'), items: finish });
+            if (model.can('kino')) {
+                const next = take((model.fresh || []).concat(model.nextEps || []).map((r) => ({ r, left: r.duration_s })));
+                const titles = take(feedItems(['home', 'subs']).map((r) => ({ r, left: r.duration_s })));
+                if (next.length) secs.push({ title: translate('Next episodes'), items: next });
+                if (titles.length) secs.push({ title: translate('Movies and series'), items: titles });
+            } else {
+                const vids = take(feedItems(['subs', 'wl', 'home', 'liked', 'hist']).map((r) => ({ r, left: r.duration_s })));
+                if (vids.length) secs.push({ title: translate('Videos'), sub: count(vids.length, '{count} videos', '{count} videos'), items: shown(vids), grid: true });
+            }
+            return secs;
+        }
+        function drawFits(cv) {
+            if (!model.connected) return say(cv, OFF, OFF2);
+            if (model.can('kino')) model.askFresh();
+            const secs = fitsSections();
+            if (secs.length > 1) return drawPage(cv, secs);
+            drawPage(cv, secs);
+            return say(cv, message('Nothing that fits in {minutes} min yet', { minutes: fitsMin }), translate(model.can('kino') ? 'Watch a series: its next episodes show here' : 'Videos from your Home, Subscriptions and Library show here'));
+        }
+        PAGES.fits = drawFits;
         function drawFeed(cv, which) {
             if (which === 'wl' && model.can('kino') && model.connected) return drawLibrary(cv);
             if (which === 'wl' && tube && model.connected && model.auth.state === 'signed_in') return drawTubeLibrary(cv);

@@ -3,7 +3,7 @@
 </p>
 
 <p align="center">
-  <img alt="Version" src="https://img.shields.io/badge/Kino-0.9.1-ff6a3d?style=flat-square">
+  <img alt="Version" src="https://img.shields.io/badge/Kino-0.10.0-ff6a3d?style=flat-square">
   <img alt="iDrive 7" src="https://img.shields.io/badge/iDrive_7-works-ff6a3d?style=flat-square">
   <img alt="iDrive 8" src="https://img.shields.io/badge/iDrive_8-in_testing-43d3c0?style=flat-square">
   <a href="https://github.com/robertnisipeanu/mgu-store"><img alt="MGU Store" src="https://img.shields.io/badge/install-MGU_Store-26304a?style=flat-square"></a>
@@ -74,12 +74,15 @@
   and **Audio** buttons that switch at the same second.
 - **Subtitles** from a subtitles addon (OpenSubtitles v3 built in), in the car's language.
 - **Movie sound**: *Steady* evens out quiet speech and loud scenes (on by default); *Dialogue* also makes voices clearer.
+- **Trailer** on the featured movie or series, played on the YouTube side.
+- **New episodes**: a series you caught up on tells you when a new episode is out, on start and at the top of Library.
 
 ### YouTube
 
 - Home, Subscriptions, Library (Watch later, History, Liked, Playlists), channels and search with every result as you scroll.
 - Sign in with a code on your phone (YouTube's TV sign-in).
 - **Sound only**: drops to low quality and shows the audio view, to save data on a phone hotspot.
+- **Send from your phone**: Phone in the top bar shows a QR code; paste a YouTube link on the phone and it plays.
 - The title in the instrument cluster on iDrive 7.
 
 ### In the car
@@ -88,6 +91,9 @@
 - **Continue** card on start, offering what you watched last.
 - **Clock and "Ends at"** in your time zone (the head unit only knows UTC; pick a city in Settings).
 - **Pause screen** with the title, time left and when it would end.
+- **Short on time?** Library shows what fits in 15 minutes to an hour: what's left of things you started, next
+  episodes, and titles or videos of that length.
+- **Data meter**: the Settings card shows how much data Kino downloaded this month.
 - **Steering wheel**: next/previous skips 10 s in a movie; during the credits, next plays the next episode.
 - **Diagnostics** page in Settings (both services' status and last log lines), so a problem can be reported without SSH.
 - **Driving**: the sound plays on and the picture comes back when you stop.
@@ -212,6 +218,7 @@ full settings list.
 - A seek far ahead starts the file again from there: a few seconds of buffering.
 - The 6 minutes ahead go to flash when they don't fit the 256 MB memory budget (high bitrates), as in RideTube.
 - Subtitles are matched by title, not by file hash, so they can be off for some releases.
+- The data meter counts what Kino downloads, not the rest of the car's traffic, and goes by the head unit's clock.
 - No downloads for movies and series yet.
 
 ## Kino and RideTube

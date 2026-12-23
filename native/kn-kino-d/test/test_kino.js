@@ -44,7 +44,7 @@ cp.execFileSync(FF, ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc2=size=64
 let port = 0, streamAsks = 0, catalogAsks = 0;
 const metas = {
     movie: [{ id: 'tt0000001', type: 'movie', name: 'Test Movie', releaseInfo: '2024', genres: ['Drama'], imdbRating: '7.1', runtime: '100 min', background: 'https://example.invalid/b1.jpg' }],
-    series: [{ id: 'tt0000002', type: 'series', name: 'Test Show', releaseInfo: '2020-', poster: 'https://example.invalid/p2.jpg' }]
+    series: [{ id: 'tt0000002', type: 'series', name: 'Test Show', releaseInfo: '2020-', runtime: '22 min', poster: 'https://example.invalid/p2.jpg' }]
 };
 const server = http.createServer((req, res) => {
     const u = req.url;
@@ -55,6 +55,7 @@ const server = http.createServer((req, res) => {
     if (/^\/a\/catalog\/(movie|series)\/top\.json$/.test(u)) { res.writeHead(302, { Location: '/cdn' + u }); return res.end(); }   // as Cinemeta's
     if (/^\/cdn\/a\/catalog\/(movie|series)\/top\.json$/.test(u)) { catalogAsks++; return json({ metas: metas[u.split('/')[4]] }); }
     if (/^\/a\/catalog\/(movie|series)\/top\/search=/.test(u)) return json({ metas: metas[u.split('/')[3]] });
+    if (u === '/a/meta/movie/tt0000001.json') return json({ meta: Object.assign({}, metas.movie[0], { trailerStreams: [{ title: 'Trailer', ytId: 'abcDEF12345' }], trailers: [{ source: 'zzz', type: 'Trailer' }] }) });
     if (u === '/a/meta/series/tt0000002.json') return json({ meta: Object.assign({}, metas.series[0], { videos: [
         { id: 'tt0000002:1:2', season: 1, episode: 2, name: 'Two', released: '2020-01-08T00:00:00.000Z' },
         { id: 'tt0000002:0:1', season: 0, episode: 1, name: 'Special', released: '2019-12-01T00:00:00.000Z' },
@@ -306,6 +307,38 @@ async function main() {
         c.send({ cmd: 'feed', which: 'hist' });
         const f = await c.waitFor((x) => x.ev === 'feed' && x.which === 'hist');
         assert.deepStrictEqual(f.items.map((i) => i.title), ['Test Movie']);
+    });
+    await t('usage (the data meter): what the fetcher downloaded for the film, this month and since the start', async () => {
+        c.send({ cmd: 'usage' });
+        const u = await c.waitFor((x) => x.ev === 'usage');
+        const size = fs.statSync(path.join(media, 'movie.mkv')).size;
+        assert.ok(u.bytes > size * 0.2, 'about the film\'s bytes: ' + u.bytes + ' of ' + size);
+        assert.strictEqual(u.trip, u.bytes, 'all of it since this start');
+        assert.ok(/^\d{4}-\d\d$/.test(u.month), u.month);
+    });
+    await t('trailer: a movie\'s trailerStreams (a YouTube id), none for a series without; episodes: the series\' runtime', async () => {
+        c.send({ cmd: 'trailer', id: movie.id });
+        assert.strictEqual((await c.waitFor((x) => x.ev === 'trailer' && x.id === movie.id)).yt, 'abcDEF12345');
+        c.send({ cmd: 'trailer', id: show.id });
+        assert.strictEqual((await c.waitFor((x) => x.ev === 'trailer' && x.id === show.id)).yt, null);
+        assert.strictEqual(eps[0].duration_s, 1320, '22 min');
+    });
+    await t('fresh (New episodes): the episode after the last one finished, out after the day it was watched; next: each series\' next episode', async () => {
+        const p = d.positions();
+        p[eps[0].id] = { ms: 1320000, total: 1320000, done: true, at: Date.parse('2020-01-03T20:00:00Z'), title: eps[0].title, duration_s: 1320 };
+        delete p[eps[1].id];
+        c.clear();
+        c.send({ cmd: 'fresh' });
+        let f = await c.waitFor((x) => x.ev === 'fresh');
+        assert.deepStrictEqual(f.items.map((e) => e.title), ['S1 E2 \u00b7 Two'], 'out 2020-01-08, after the 3rd');
+        assert.deepStrictEqual(f.next.map((e) => e.title), ['S1 E2 \u00b7 Two']);
+        p[eps[0].id].at = Date.parse('2020-01-10T20:00:00Z');   // (watched after it was out: not new, still next)
+        c.clear();
+        c.send({ cmd: 'fresh' });
+        f = await c.waitFor((x) => x.ev === 'fresh');
+        assert.deepStrictEqual(f.items, []);
+        assert.deepStrictEqual(f.next.map((e) => e.title), ['S1 E2 \u00b7 Two']);
+        delete p[eps[0].id];
     });
     await t('addons: listed, moved, removed (a catalog addon always stays)', async () => {
         c.send({ cmd: 'addons' });

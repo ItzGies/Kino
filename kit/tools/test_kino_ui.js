@@ -60,11 +60,11 @@ async function main() {
         await back(); tap('rail:wl'); await frame(600); await frame(600);
         assert.ok(d.got.some((m) => m.cmd === 'playlists') && d.got.some((m) => m.cmd === 'feed' && m.which === 'hist'), 'its three lists asked');
         const ks = keys().filter((k) => /^w:\d+:/.test(k));
-        assert.deepStrictEqual(ks.filter((k) => /^w:0:/.test(k)), ['w:0:' + id('m' + MOVIES[2][0])], 'in progress');
-        assert.deepStrictEqual(ks.filter((k) => /^w:1:/.test(k)), SHOWS.slice(0, 2).map((x) => 'w:1:' + id('s' + x[0])), 'my series');
-        assert.deepStrictEqual(ks.filter((k) => /^w:2:/.test(k)), [MOVIES[4], MOVIES[0]].map((x) => 'w:2:' + id('m' + x[0])), 'watched, without the one in progress');
+        assert.deepStrictEqual(ks.filter((k) => /^w:1:/.test(k)), ['w:1:' + id('m' + MOVIES[2][0])], 'in progress (row 0: Short on time?)');
+        assert.deepStrictEqual(ks.filter((k) => /^w:2:/.test(k)), SHOWS.slice(0, 2).map((x) => 'w:2:' + id('s' + x[0])), 'my series');
+        assert.deepStrictEqual(ks.filter((k) => /^w:3:/.test(k)), [MOVIES[4], MOVIES[0]].map((x) => 'w:3:' + id('m' + x[0])), 'watched, without the one in progress');
         d.got.length = 0;
-        tap('w:1:' + id('s' + SHOWS[0][0])); await frame(400);
+        tap('w:2:' + id('s' + SHOWS[0][0])); await frame(400);
         assert.strictEqual((d.got.find((m) => m.cmd === 'playlist') || {}).id, id('s' + SHOWS[0][0]), 'a series opens on its episodes');
         await back(); tap('rail:home'); await frame(600); await frame(600);
         const rows = new Set(keys().filter((k) => /^h:\d+:/.test(k)).map((k) => k.split(':')[1]));
@@ -84,13 +84,13 @@ async function main() {
         if (r === 'close') s.disp.closeSheet();
         await frame(400);
     };
-    await t('Settings on the rail: a Kino card (both services, the account, Now playing) with Diagnostics and Settings', async () => {
+    await t('Settings on the rail: a Kino card (both services, the account, data this month) with Diagnostics and Settings', async () => {
         tap('rail:settings'); await frame(400);
         const card = s.disp.sheet;
         assert.ok(card && card.spec && card.spec.heading === 'Kino', 'the Kino card');
         const rows = card.spec.rows();
-        assert.deepStrictEqual(rows.map((r) => r[0]), ['Movies & Series', 'YouTube', 'YouTube account', 'Now playing', 'Version']);
-        assert.strictEqual(rows[1][1], 'v0.1.3', 'the YouTube service running, its version');
+        assert.deepStrictEqual(rows.map((r) => r[0]), ['Movies & Series', 'YouTube', 'YouTube account', 'Data this month', 'Version']);
+        assert.strictEqual(rows[1][1], 'v0.1.4', 'the YouTube service running, its version');
         assert.deepStrictEqual(card.spec.actions().map((a) => a.label), ['Sign out of YouTube', 'Diagnostics', 'Settings']);
         s.disp.closeSheet(); await frame(300);
     });
@@ -105,7 +105,7 @@ async function main() {
         const all = sh.spec.lines().join('\n');
         assert.ok(/^Kino app \d/.test(all), all.slice(0, 200));
         assert.ok(/# MOVIES & SERIES · kn-kino-d\nConnection: yes \| player: idle\nKino movie service 0\.1\.15/.test(all), all);
-        assert.ok(/# YOUTUBE · kn-tube-d\nConnection: yes \| player: idle\nKino YouTube service \(RideTube\) 0\.1\.3/.test(all), all);
+        assert.ok(/# YOUTUBE · kn-tube-d\nConnection: yes \| player: idle\nKino YouTube service \(RideTube\) 0\.1\.4/.test(all), all);
         d.got.length = 0;
         const refresh = sh.spec.actions[0];
         assert.strictEqual(refresh.label, 'Refresh');

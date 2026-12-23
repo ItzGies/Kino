@@ -78,7 +78,41 @@ def emit(**kw):
             os._exit(1)
 
 
+# the bytes downloaded through the bridge (Kino 0.10: the app's data meter), said as {ev: bytes, n} every NET_EVERY s
+# and before the end; the daemon adds them to state/usage.json (usage.js)
+NET_EVERY = 10
+_net = {'n': 0, 'ticking': False}
+_net_lock = threading.Lock()
+
+
+def net_count(n):
+    with _net_lock:
+        _net['n'] += n
+
+
+def net_flush():
+    with _net_lock:
+        n, _net['n'] = _net['n'], 0
+    if n:
+        emit(ev='bytes', n=n)
+
+
+def _net_ticker():
+    while True:
+        time.sleep(NET_EVERY)
+        net_flush()
+
+
+def net_tick():
+    with _net_lock:
+        if _net['ticking']:
+            return
+        _net['ticking'] = True
+    threading.Thread(target=_net_ticker, daemon=True).start()
+
+
 def fail(msg):
+    net_flush()
     emit(ev='error', msg=str(msg)[-500:])
     os._exit(1)
 
@@ -244,7 +278,7 @@ def _via_proxy(p, host, port, timeout):
 class Bridge:
     """HTTP proxy on 127.0.0.1 for FFmpeg: the names through the lease's DNS, the Store's proxy if set."""
 
-    def __init__(self, lease=LEASE):
+    def __init__(self, lease=LEASE, count=True):
         self.servers = lease_servers(lease)
         self.proxy = proxy_env()
         self.cache = {}
@@ -255,6 +289,8 @@ class Bridge:
         self.srv.listen(16)
         self.url = 'http://127.0.0.1:%d' % self.srv.getsockname()[1]
         threading.Thread(target=self.accept, daemon=True).start()
+        if count:
+            net_tick()   # (probe: one JSON line on stdout, no counts)
 
     def accept(self):
         while True:
@@ -349,6 +385,8 @@ class Bridge:
                 d = so.recv(262144)
                 if not d:
                     return
+                if so is b:
+                    net_count(len(d))   # from the internet (b: upstream) to FFmpeg
                 (b if so is a else a).sendall(d)
 
     def why(self):
@@ -1226,13 +1264,14 @@ def fetch(a):
             maybe_roll(final=True)
         except OSError as e:
             fail(f'audio: {e}')
+    net_flush()
     emit(ev='done')
     return 0
 
 
 def probe_cmd(a):
     try:
-        info = probe(a.ffprobe, a.id, {}, bridge=Bridge(a.lease or LEASE))
+        info = probe(a.ffprobe, a.id, {}, bridge=Bridge(a.lease or LEASE, count=False))
         v, au = pick(info)
         print(json.dumps({'ok': True, 'video': f"{v.get('codec_name')} {v.get('width')}x{v.get('height')} {v.get('pix_fmt')}",
                           'audio': f"{au.get('codec_name')} {au.get('channels')}ch {(au.get('tags') or {}).get('language', '')}",

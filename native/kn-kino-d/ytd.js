@@ -17,6 +17,7 @@ const crypto = require('crypto');
 const cp = require('child_process');
 const readline = require('readline');
 const proxy = require('./proxy.js');
+const usage = require('./usage.js');   // Kino 0.10: the data this service downloaded (the app's data meter)
 
 const ID_RE = /^[A-Za-z0-9_-]{11}$/;
 const isVid = (id) => typeof id === 'string' && ID_RE.test(id);   // (String(['x...']) would pass ID_RE, then break path.join)
@@ -26,7 +27,7 @@ const MEDIA_FILES = ['audio.m4a', 'index.bin', 'video.h264'];
 const VIDEO_DIR_MODE = 0o711;
 // thumb.rgba length -> [w, h]: 160x90 in caches from older proxies, 320x180 since 0.1.6
 const THUMB_SIZES = { 57600: [160, 90], 230400: [320, 180] };
-const VERSION = '0.1.16';   // component.json's (test_ytd.js checks): sent with a log report
+const VERSION = '0.1.17';   // component.json's (test_ytd.js checks): sent with a log report
 // the day this build was released (UTC), bumped with VERSION at each release (tools/release.py refuses one in the
 // future). A head unit clock before it is provably wrong: only then does TLS skip the certificate dates (certTime)
 const BUILT = '2026-12-23';
@@ -1844,6 +1845,7 @@ Daemon.prototype.onLine = function (line) {
     case 'hello': if (this.audio.appSeen) this.audio.appSeen(); return this.hello(m);
     case 'health': return this.health();
     case 'diag': return this.sendDiag();   // (Kino's Diagnostics page: Settings > Diagnostics)
+    case 'usage': return this.emit(this.usageOf().event());   // (Kino's data meter: the Settings card)
     case 'related': return this.related(m.id);
     case 'comments': return this.comments(m.id, m.sort);
     case 'replies': return this.replies(m.id, m.c, m.sort);
@@ -2706,11 +2708,18 @@ Daemon.prototype.report = function (app, health) {
 // Kino's Diagnostics page (the app's Settings > Diagnostics): what plays, the sound, the hand-over, the picture and the
 // last log lines, as text to read or photograph (no SSH needed). Tokens, addresses and the ids of what was watched go
 // through redactLog as in a log report; titles stay (the page is on the user's own screen).
+// the data downloaded by this service's fetcher (usage.js, state/usage.json)
+Daemon.prototype.usageOf = function () {
+    if (!this.usageN) this.usageN = new usage.Usage(path.join(this.opts.stateDir, 'usage.json'), this.opts.now);
+    return this.usageN;
+};
+Daemon.prototype.usageAdd = function (n) { try { this.usageOf().add(n); } catch (e) { this.log('usage: ' + e.message); } };
 Daemon.prototype.diagLines = async function () {
     const out = [], c = this.cur, a = this.audio;
     const clock = (ms) => { const s = Math.floor((ms || 0) / 1000); return Math.floor(s / 60) + ':' + ('0' + (s % 60)).slice(-2); };
     out.push('Kino movie service ' + VERSION + ' (built ' + BUILT + ') | Node ' + process.version + ' | up ' + Math.round(process.uptime()) + ' s' +
         ' | head unit: ' + (fs.existsSync('/usr/lib/oap-mainapp21') ? 'iDrive 8' : 'iDrive 7'));
+    { const u = this.usageOf().event(); out.push('Data downloaded: ' + usage.human(u.bytes) + ' this month (' + u.month + '), ' + usage.human(u.trip) + ' since the service started'); }
     out.push('# Now');
     out.push('State: ' + this.state + (this.paused ? ' (paused)' : '') + (c ? ' | ' + (c.title || c.id) : '') +
         (c ? ' | at ' + clock(this.elapsed) + ' of ' + (this.total ? clock(this.total) : '?') : '') +
@@ -3142,6 +3151,8 @@ Daemon.prototype.fetchVideo = function (id, dir, how, at) {
                 this.log('fetch ' + id + ': the whole video on flash: ' + m.why);
             } else if (m.ev === 'trim') {
                 c.trimMs = Number(m.ms) || 0;
+            } else if (m.ev === 'bytes') {
+                this.usageAdd(m.n);
             } else if (m.ev === 'net') {
                 this.log('fetch ' + id + ': ' + (m.ok ? 'the link is back after ' + m.tries + ' tries' : 'no link (' + m.msg + '), trying again'));
             } else if (m.ev === 'meta') {
