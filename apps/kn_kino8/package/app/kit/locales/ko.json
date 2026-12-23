@@ -252,5 +252,19 @@
   "YouTube is in Kino now: press YouTube at the top right": "이제 Kino에서 YouTube를 볼 수 있습니다: 오른쪽 위의 YouTube를 누르세요",
   "Home, Subscriptions, Library and Search, in Kino's look": "홈, 구독, 보관함, 검색을 Kino 스타일로",
   "Search shows the creators it found, and more results as you scroll": "검색 결과에 찾은 크리에이터가 표시되고, 스크롤하면 더 많은 결과가 나옵니다",
-  "Only one plays: starting a video stops the other": "한 번에 하나만 재생됩니다: 동영상을 시작하면 다른 것이 멈춥니다"
+  "Only one plays: starting a video stops the other": "한 번에 하나만 재생됩니다: 동영상을 시작하면 다른 것이 멈춥니다",
+  "Not running": "실행 중 아님",
+  "Running": "실행 중",
+  "Nothing": "없음",
+  "Signed in": "로그인됨",
+  "Not signed in": "로그인 안 됨",
+  "YouTube account": "YouTube 계정",
+  "Sign out of YouTube": "YouTube에서 로그아웃",
+  "Press again to sign out": "다시 누르면 로그아웃됩니다",
+  "Sign in to YouTube": "YouTube에 로그인",
+  "Diagnostics": "진단",
+  "Refresh": "새로 고침",
+  "Kino diagnostics": "Kino 진단",
+  "Previous": "이전",
+  "Next": "다음"
 }

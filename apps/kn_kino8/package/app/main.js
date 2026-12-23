@@ -1139,11 +1139,61 @@ mgu.run({
         const PLAYING = ['player', 'Playing', (cv, x, y, c) => { [10, 20, 14].forEach((h, k) => cv.roundRect(x - 15 + k * 11, y + 8 - h, 8, h + 8, 2, c)); }];
         const railSel = () => (mode === 'results' ? 'search' : mode === 'channel' ? 'subs' : mode === 'list' || mode === 'pl' ? 'wl' : mode === 'signin' ? 'home' : mode);   // the entry lit
         // Settings: the kit's settings sheet drawn over the page (where the kit runs the screen), else the HMI's own screen
+        // the top bar's Settings: a card (both services, the YouTube account, Now playing) with Diagnostics and Settings
+        let menuArmed = 0;
         function openSettings() {
-            const { listSheet } = require('./kit/sheet');
-            const sh = listSheet(settings, null, { version: mgu.SPEC.version });
-            sh.settings = true;
-            if (!(ctx.sheet && ctx.sheet(sh))) ui.open('SETTINGS');
+            const { listSheet, cardSheet } = require('./kit/sheet');
+            const settingsSheet = () => { const sh = listSheet(settings, null, { version: mgu.SPEC.version }); sh.settings = true; return sh; };
+            if (!ctx.sheet) return ui.open('SETTINGS');   // (the HMI's own settings list)
+            const svc = (m) => (!m.connected ? translate('Not running') : m.service ? 'v' + m.service : translate('Running'));   // (a running service: its version)
+            const signedIn = () => tubeModel.auth.state === 'signed_in';
+            const playing = () => { const m = kinoModel.active() ? kinoModel : tubeModel.active() ? tubeModel : null; return m ? m.title || m.id : translate('Nothing'); };
+            ctx.sheet(cardSheet({
+                title: 'Settings', heading: 'Kino',
+                subtitle: () => translate(tube ? 'YouTube' : 'Movies & Series'),
+                rows: () => [['Movies & Series', svc(kinoModel)], ['YouTube', svc(tubeModel)],
+                    ['YouTube account', !tubeModel.connected ? '-' : translate(signedIn() ? 'Signed in' : 'Not signed in')],
+                    ['Now playing', playing()], ['Version', mgu.SPEC.version]],
+                actions: () => (tubeModel.connected ? [signedIn()
+                    ? { label: menuArmed > Date.now() ? 'Press again to sign out' : 'Sign out of YouTube', color: '#ff6b6b', run: () => {
+                        if (menuArmed > Date.now()) { menuArmed = 0; tubeModel.signOut(); return null; }
+                        menuArmed = Date.now() + 5000;
+                        return null;
+                    } }
+                    : { label: 'Sign in to YouTube', run: () => { setTube(true); show('home'); tubeModel.authStart(true); return 'close'; } }] : [])
+                    .concat([{ label: 'Diagnostics', run: () => { openDiag(); return null; } },
+                        { label: 'Settings', primary: true, run: () => { ctx.sheet(settingsSheet()); return null; } }]),
+            }));
+            return undefined;
+        }
+        // Settings > Diagnostics: what the app and both services say, as pages of text to read or photograph (the car
+        // has no log to send). The services are asked when it opens and on Refresh; each answers with its own lines.
+        let diagMemo = null;
+        function diagLines() {
+            const g = ctx.display && ctx.display.gpu;
+            const key = models.map((m) => [m.connected, m.diag && m.diag.t, m.state, m.error].join(',')).join('|') + (g && g.ready);
+            if (diagMemo && diagMemo.key === key) return diagMemo.lines;
+            const lines = ['Kino app ' + mgu.SPEC.version + (mgu.SPEC.hmi === 'ID8' ? ' (iDrive 8)' : ' (iDrive 7)') + ' | mode: ' + (tube ? 'YouTube' : 'Movies & Series') +
+                ' | screen: ' + (!g ? 'no GPU renderer' : g.ready ? 'renderer connected' : 'renderer not connected') +
+                ' | car: ' + (parked.moving() ? 'moving' : 'standing')];
+            const part = (m, title, unit, store) => {
+                lines.push('# ' + title.toUpperCase() + ' · ' + unit);   // (the service's own headings follow under it)
+                lines.push('Connection: ' + (m.connected ? 'yes' : 'NO') + ' | player: ' + m.state + (m.error ? ' | last error: ' + m.error : ''));
+                if (!m.connected) lines.push('The service does not answer: update Kino in the Store (it installs "' + store + '"), then restart the head unit.');
+                else if (!m.diag) lines.push('Asking the service...');
+                else m.diag.lines.forEach((l) => lines.push(l));
+            };
+            part(kinoModel, 'Movies & Series', 'kn-kino-d', 'Kino service');
+            part(tubeModel, 'YouTube', 'kn-tube-d', 'Kino YouTube service');
+            diagMemo = { key, lines };
+            return lines;
+        }
+        function askDiags() { models.forEach((m) => { m.diag = null; if (m.connected) m.askDiag(); }); }
+        function openDiag() {
+            const { textSheet } = require('./kit/sheet');
+            askDiags();
+            ctx.sheet(textSheet({ title: 'Diagnostics', heading: 'Kino diagnostics', lines: diagLines,
+                actions: [{ label: 'Refresh', run: () => { askDiags(); return null; } }] }));
         }
         // (Kino) the top bar: the mark, the pages as words (the one shown underlined in coral), then Search, Now playing
         // (while something plays) and Settings at the right. Its targets are recorded before the page's (the knob starts

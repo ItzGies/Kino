@@ -191,6 +191,7 @@ function cardSheet(spec) {
     const get = (k) => (typeof spec[k] === 'function' ? spec[k]() : spec[k]);
     const sh = {
         title: spec.title || '',
+        spec: spec,   // (what it shows: tests find an action by its label)
         focus: 0, controller: false, onClose: null,
         draw(r, t) {
             r.clear(t.bg);
@@ -283,6 +284,7 @@ function textSheet(spec) {
     const get = (k) => (typeof spec[k] === 'function' ? spec[k]() : spec[k]);
     const SIZE = 22, LH = 30, X = 44;
     const sh = {
+        spec: spec,   // (what it shows: tests read its lines)
         title: spec.title || '',
         page: 0, pages: 1, controller: false, onClose: null,
         laid: null,                                   // { of: the lines laid out, w, n: rows a page, rows: [{ s, head }] }

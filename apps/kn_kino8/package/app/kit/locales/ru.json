@@ -251,5 +251,19 @@
   "YouTube is in Kino now: press YouTube at the top right": "YouTube теперь в Kino: нажмите YouTube справа вверху",
   "Home, Subscriptions, Library and Search, in Kino's look": "Главная, подписки, библиотека и поиск в оформлении Kino",
   "Search shows the creators it found, and more results as you scroll": "Поиск показывает найденных авторов и подгружает результаты при прокрутке",
-  "Only one plays: starting a video stops the other": "Играет только одно: запуск видео останавливает другое"
+  "Only one plays: starting a video stops the other": "Играет только одно: запуск видео останавливает другое",
+  "Not running": "Не запущен",
+  "Running": "Работает",
+  "Nothing": "Ничего",
+  "Signed in": "Вход выполнен",
+  "Not signed in": "Вход не выполнен",
+  "YouTube account": "Аккаунт YouTube",
+  "Sign out of YouTube": "Выйти из YouTube",
+  "Press again to sign out": "Нажмите ещё раз, чтобы выйти",
+  "Sign in to YouTube": "Войти в YouTube",
+  "Diagnostics": "Диагностика",
+  "Refresh": "Обновить",
+  "Kino diagnostics": "Диагностика Kino",
+  "Previous": "Назад",
+  "Next": "Далее"
 }

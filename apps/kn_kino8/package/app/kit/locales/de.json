@@ -251,5 +251,19 @@
   "YouTube is in Kino now: press YouTube at the top right": "YouTube ist jetzt in Kino: oben rechts auf YouTube drücken",
   "Home, Subscriptions, Library and Search, in Kino's look": "Startseite, Abos, Mediathek und Suche im Kino-Look",
   "Search shows the creators it found, and more results as you scroll": "Die Suche zeigt gefundene Kanäle und lädt beim Scrollen weitere Ergebnisse",
-  "Only one plays: starting a video stops the other": "Es läuft immer nur eins: ein neues Video stoppt das andere"
+  "Only one plays: starting a video stops the other": "Es läuft immer nur eins: ein neues Video stoppt das andere",
+  "Not running": "Läuft nicht",
+  "Running": "Läuft",
+  "Nothing": "Nichts",
+  "Signed in": "Angemeldet",
+  "Not signed in": "Nicht angemeldet",
+  "YouTube account": "YouTube-Konto",
+  "Sign out of YouTube": "Von YouTube abmelden",
+  "Press again to sign out": "Zum Abmelden erneut drücken",
+  "Sign in to YouTube": "Bei YouTube anmelden",
+  "Diagnostics": "Diagnose",
+  "Refresh": "Aktualisieren",
+  "Kino diagnostics": "Kino-Diagnose",
+  "Previous": "Zurück",
+  "Next": "Weiter"
 }
