@@ -63,7 +63,7 @@ async function stage() {
                 if (m.cmd === 'thumb') { if (!pics[m.id]) pics[m.id] = picture(n++); send({ ev: 'thumb', id: m.id, w: 320, h: 180, rgba: pics[m.id] }); }
                 if (m.cmd === 'auth_status') send({ ev: 'auth', state: 'signed_in' });
                 if (m.cmd === 'diag') send({ ev: 'diag', version: '0.1.15', ready: true, lines: ['Kino movie service 0.1.15 (built 2026-12-23) | Node v8.16.2 | up 120 s | head unit: iDrive 7', '# Now', 'State: idle', '# Sound', 'Connection to the car: none', '# Hand-over (YouTube service)', 'YouTube service: running, not playing', '# Log (the last lines, UTC)', '12:00:00 listening on /run/kn-kino-d/ctl.sock'] });
-                if (m.cmd === 'hello') send({ ev: 'hello', service: '0.1.4', caps: ['kino', 'related', 'remote', 'subs', 'subs_toggle', 'loop'] });
+                if (m.cmd === 'hello') send({ ev: 'hello', service: '0.1.4', caps: ['kino', 'related', 'remote', 'subs', 'subs_toggle', 'loop', 'sound_level'] });
                 // (KINO_STAGE_FEED_MS: the catalogs answer this late - the pages on their way, for the previews)
                 if (m.cmd === 'feed' && process.env.KINO_STAGE_FEED_MS && !m.late) { const late = Object.assign({}, m, { late: true }); setTimeout(() => c.emit('data', JSON.stringify(late) + '\n'), Number(process.env.KINO_STAGE_FEED_MS)); continue; }
                 if (m.cmd === 'feed' && m.which === 'home') send({ ev: 'feed', which: 'home', items: MOVIES.map(movie), shelves: [{ title: 'Popular movies', items: MOVIES.map(movie) }, { title: 'Featured movies', items: MOVIES.slice().reverse().map(movie) }] });

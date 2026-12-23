@@ -9,6 +9,8 @@ const NOTES = {      // Kino 0.1: the first series (RideTube's notes were about 
         'Search shows the creators it found, and more results as you scroll', 'Only one plays: starting a video stops the other'],
     '0.7': ['A clock and "Ends at": set your Time zone in Settings', 'On start, Kino offers to continue what you watched last',
         'Paused a while: a calm pause screen with the time left', 'YouTube mode has its own red accent'],
+    '0.8': ['Movie sound: steady volume, and a dialogue boost if you like (Settings)', 'Steering wheel in a movie: a tap skips 10 s; at an episode\'s end, next episode',
+        'YouTube: Sound only, for talks and music - less data, no picture'],
 };
 const TITLE = 'What\'s new in Kino {version}';
 

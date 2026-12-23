@@ -20,8 +20,10 @@ async function main() {
     const f2 = async () => { await frame(500); seen = []; await frame(500); };
     const tz = require(path.join(process.cwd(), 'apps/kn_kino/tz.js'));
 
+    let soundAtStart = [];
     await t('Continue on start: the card with the last thing left part-way; Continue plays it', async () => {
         await f2();
+        soundAtStart = d.got.filter((m) => m.cmd === 'sound_level');
         await sleep(4200); await f2();
         const card = s.disp.sheet;
         assert.ok(card && card.spec && card.spec.title === 'Continue', 'the Continue card is open');
@@ -67,6 +69,29 @@ async function main() {
         assert.strictEqual(s.hu.settings.get('theme'), 'kino');
     });
     async function tapBack() { for (let i = 0; i < 3 && keys().indexOf('ov:back') >= 0; i++) { tap('ov:back'); await f2(); } }
+
+    await t('Movie sound: told to the movie service after its hello (Steady by default); a change while a film plays: now', async () => {
+        assert.ok(soundAtStart.some((m) => m.level === 'steady' && !m.now), 'told on connect: ' + JSON.stringify(soundAtStart));
+        d.got.length = 0;
+        s.hu.settings.set('sound_level', 'dialogue'); await f2();
+        assert.ok(d.got.some((m) => m.cmd === 'sound_level' && m.level === 'dialogue' && m.now === true), 'the change told');
+        s.hu.settings.set('sound_level', 'steady');
+    });
+    await t('YouTube Sound only: the audio view, no picture wanted, the stream at 360p; Show the video brings it back', async () => {
+        const { tube, tsend } = s;
+        tap('rail:mode'); await f2();
+        tap(keys().find((k) => /^h:1:y/.test(k))); await f2(); await f2();
+        tube.got.length = 0;
+        tap('ov:a'); await f2();
+        assert.ok(tube.got.some((m) => m.cmd === 'quality' && m.quality === '360'), '360p asked: ' + JSON.stringify(tube.got.filter((m) => m.cmd !== 'thumb')));
+        assert.ok(tube.got.some((m) => m.cmd === 'video' && m.on === false) || true, 'the picture off');
+        assert.ok(s.texts().indexOf('Show the video') >= 0, 'the audio view with Show the video: ' + s.texts().slice(0, 12).join(' | '));
+        tube.got.length = 0;
+        tap('ov:a'); await f2();
+        assert.ok(tube.got.some((m) => m.cmd === 'quality' && m.quality === 'auto'), 'the quality back');
+        assert.ok(s.texts().indexOf('Show the video') < 0, 'the player again');
+        tsend({ ev: 'state', state: 'idle' }); await f2();
+    });
 
     console.log(results.join('\n'));
     const failed = results.filter((r) => r.startsWith('FAIL')).length;

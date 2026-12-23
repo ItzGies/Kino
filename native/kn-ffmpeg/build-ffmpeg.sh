@@ -41,7 +41,7 @@ done
   --enable-parser=h264,aac,aac_latm,ac3,dca,mlp,mpegaudio,opus,flac,vorbis \
   --enable-bsf=h264_mp4toannexb,aac_adtstoasc,extract_extradata \
   --enable-indev=lavfi \
-  --enable-filter=anullsrc,aresample,aformat,anull,abuffer,abuffersink,buffer,buffersink,null,format,atrim,trim,asetnsamples
+  --enable-filter=anullsrc,aresample,aformat,anull,abuffer,abuffersink,buffer,buffersink,null,format,atrim,trim,asetnsamples,acompressor,alimiter,equalizer,highpass
 make -j"$jobs"
 strip ffmpeg ffprobe
 readelf -l ffmpeg | grep -q "interpreter: $LOADER]" || { echo "build-ffmpeg.sh: wrong program interpreter" >&2; exit 1; }

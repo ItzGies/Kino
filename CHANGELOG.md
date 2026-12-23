@@ -324,3 +324,14 @@ First version, forked from RideTube (app 0.7.4, jap-ridetube-d 0.5.15; its histo
 - YouTube mode's accent is red (pages and sheets); Movies & Series keeps the coral.
 - The featured picture's colour tints the page under the banner.
 
+## Kino 0.8.0, kn-kino-d 0.1.16, kn-ffmpeg 6.1.3: batch 2
+
+- Movie sound (Settings): As it is, Steady volume (default) or Steady volume + dialogue boost. kinofetch adds an audio
+  filter where it already turns the film's sound into AAC (a compressor and a limiter with no lookahead; the boost
+  adds a high-pass and a lift where voices are). kn-ffmpeg 6.1.3 is FFmpeg 6.1.2 with those four filters; an FFmpeg
+  without them gives the sound as it is. YouTube is left as it is (YouTube levels its videos itself).
+- Steering wheel in a film or an episode: a tap skips 10 s back or on (it used to start another title); where the
+  Next episode button shows, next takes it; held, it seeks as before. YouTube keeps RideTube's next / previous video.
+- YouTube: Sound only (the player's button where movies have Audio): the audio view, no picture decoded, the stream
+  at 360p; Show the video brings it back.
+

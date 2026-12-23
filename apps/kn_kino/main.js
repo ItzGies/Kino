@@ -154,6 +154,16 @@ mgu.run({
         // the disclaimer (risk page): switched on, the setting counts only once I agree is pressed; already on at start = agreed before
         let riskAgreed = settings.get('video_driving') === true, riskAsk = false, riskFrom = 'home';
         const noVideo = () => lock(settings.get('video_driving') === true && riskAgreed, parked.moving());
+        // (YouTube) Sound only: the player's audio view, no picture decoded, the stream at 360p (the least data); for this
+        // run of the app, the player's Sound only button turns it on and off
+        let soundOnly = false;
+        const soundOnlyNow = () => soundOnly && !model.can('kino');
+        function setSoundOnly(on) {
+            soundOnly = on;
+            log.info('sound only: ' + (on ? 'on' : 'off'));
+            if (model.active()) model.quality(on ? '360' : String(settings.get('quality') || 'auto'));
+            sync(); dirty = true;
+        }
 
         /* ---------- the daemon ---------- */
         const ctl = new Ctl(process.env.MGU_YT_SOCKET || SOCKET, log);
@@ -176,10 +186,12 @@ mgu.run({
         // yt-dlp updates (the daemon fetches the newest yt-dlp release itself): the setting, told on connect and on a change
         models.forEach((m) => { m.ytdlpAuto = settings.get('ytdlp_auto') !== false; });
         kinoModel.audioLang = String(settings.get('audio') || 'orig');   // (Kino) the Sound language, told on connect
+        kinoModel.soundLevel = String(settings.get('sound_level') || 'steady');   // (Kino) Movie sound, told after hello
         const proxySwitches = models.map((m) => followStoreProxy(settings, m));   // the MGU Store's proxy for both (the address is the Store's)
         const proxySwitch = (k, v) => proxySwitches.forEach((f) => f(k, v));
         tubeModel.autoDl = Number(settings.get('auto_download')) || 0;   // (0.6.0) new Subscriptions videos kept on the car, on Wi-Fi
         settings.onChange((key, value) => { if (key === 'audio' && String(value) !== kinoModel.audioLang) kinoModel.setAudioLang(String(value || 'orig'), true);
+            if (key === 'sound_level') kinoModel.setSoundLevel(value, true);
             if (key === 'ytdlp_auto') models.forEach((m) => m.setYtdlpAuto(value !== false)); proxySwitch(key, value); if (key === 'auto_download') tubeModel.setAutoDl(value);
             if (key === 'subtitles' && value === true && model.id && model.can('subs') && model.can('subs_toggle')) model.send({ cmd: 'subs', on: true }); });
         let mode = 'home', browse = 'home', dirty = true;   // browse: the list the player goes back to
@@ -748,6 +760,12 @@ mgu.run({
             if (ch) { model.skip(ch[0] - model.elapsed); return; }
             skipNext(stay, true);
         }
+        // (Kino) a tap for a film or an episode: 10 s back or on - another title would be a surprise mid-film; where the
+        // Next episode button shows (an episode's end), next takes it. Held, it seeks as before (holdStep).
+        function kinoWheel(dir) {
+            if (dir === 'next' && creditsNext()) { playCreditsNext(); return; }
+            if (live()) { model.skip(dir === 'next' ? 10000 : -10000); wake(); }
+        }
         function steer(v) {
             const raw = v && typeof v === 'object' ? v.operationPushButtonAudioAutomaticTuningSteeringWheel : v;
             if (raw === 3 || raw === 'SIGNAL_UNBEFUELLT') return;   // no signal: nothing changes (a hold goes on)
@@ -762,7 +780,8 @@ mgu.run({
                 if (!was.steps) {                                 // a tap: skip
                     log.info('steering wheel: ' + was.dir);
                     const stay = mode !== 'player';
-                    if (was.dir === 'next') wheelNext(stay); else skipPrev(stay);
+                    if (model.can('kino')) kinoWheel(was.dir);   // (movies and series: ±10 s; near an episode's end, Next episode)
+                    else if (was.dir === 'next') wheelNext(stay); else skipPrev(stay);
                     changed();
                 }
             }
@@ -1009,7 +1028,7 @@ mgu.run({
         const gpu = () => (ctx.display && ctx.display.gpu && ctx.display.gpu.native ? ctx.display.gpu : null);
         function sync() {
             const shown = ui.isVisible('VIEW') && (!ui.hasFocus || ui.hasFocus('VIEW'));
-            const want = mode === 'player' && shown && !noVideo();
+            const want = mode === 'player' && shown && !noVideo() && !soundOnlyNow();
             model.setWantVideo(want);
             // the file ytdec writes; a new one (ytdec restarted) is named to the renderer again
             let cur = null;
@@ -2041,7 +2060,12 @@ mgu.run({
                 cv.text(rt, rx + 46, top + 28, 22, '#ffffff', LITB);
                 tg(rx - 10, top - 16, rw + 20, 72, run(toggleRepeat), 'ov:repeat', 30);
             }
-            cv.text(translate('Video returns when parked'), SW - 60, top + 28, 22, '#717171', { literal: true, align: 'right' });
+            if (soundOnlyNow() && !noVideo()) {   // (Sound only, parked: a pill back to the picture, at the right)
+                const st = translate('Show the video'), sw = cv.textWidth(st, 22, LITB) + 48, sx = SW - 60 - sw, sf = focusKey === 'ov:a';
+                cv.roundRect(sx, top, sw, 40, 20, sf ? C.focus : C.red);
+                cv.text(st, sx + sw / 2, top + 28, 22, '#ffffff', { literal: true, font: 'bold', align: 'center' });
+                tg(sx - 10, top - 16, sw + 20, 72, run(() => setSoundOnly(false)), 'ov:a', 30);
+            } else cv.text(translate(soundOnlyNow() ? 'Sound only' : 'Video returns when parked'), SW - 60, top + 28, 22, '#717171', { literal: true, align: 'right' });
             // laid out from the bottom: the notice / up-next row, the controls, the bar; the artwork takes what is left
             const cy = SH - 178, by = cy - 128, ay = top + 72, ah = Math.max(120, by - 56 - ay), aw = Math.round(ah * 16 / 9), ax = x0;
             const th = model.thumbs[model.id];
@@ -2135,7 +2159,7 @@ mgu.run({
             const tg = (x, y, w, h, run, key, r, turn, hold) => { ctls.push({ x, y, w, h }); return cv.target(x - dx, y - dy, w, h, run, key, r, turn, hold); };
             cv.xf(1, 0, 0).fillRect(0, 0, pl.w, pl.h, '#000000');
             seekBar = null;                                // (set again where this frame draws the bar)
-            const pod = model.active() && noVideo();   // driving: podcast mode (no picture, big controls, always shown)
+            const pod = model.active() && (noVideo() || soundOnlyNow());   // driving (or Sound only): podcast mode (no picture, big controls, always shown)
             const pane = !pod && paneShown();
             if (pane) SW = FW - PANE_W;
             if (!pane) paneBody = null;                   // (shown: kept, pinned() reads it before drawPane places it again)
@@ -2272,6 +2296,10 @@ mgu.run({
                 const ql = model.qualityList(), qcur = ql && ql.cur;
                 // (Kino) Audio: the sound language heard (its code), a press lists the ones this title offers
                 const al = model.langList(), av = String(settings.get('audio') || 'orig'), acur = al && al.cur;
+                if (!model.can('kino')) {   // (YouTube: Sound only, where Kino's Audio is)
+                    ctl('ov:a', ax, cy, 42, () => setSoundOnly(true), (c) => { cv.circle(ax - 9, cy + 8, 7, c); cv.circle(ax + 11, cy + 4, 7, c); cv.fillRect(ax - 4, cy - 14, 3, 22, c); cv.fillRect(ax + 16, cy - 18, 3, 22, c); cv.fillRect(ax - 4, cy - 18, 23, 5, c); });
+                    cv.text(translate('Sound only'), ax, cy + 76, 22, '#dddddd', { literal: true, align: 'center' });
+                }
                 if (model.can('kino')) {   // (the movie service's: YouTube plays the one sound a video has)
                     ctl('ov:a', ax, cy, 42, () => toggleMenu('a'), (c) => cv.text(acur ? acur.toUpperCase() : av === 'orig' ? translate('Orig.') : av.toUpperCase(), ax, cy + 8, 22, c, { literal: true, font: 'bold', align: 'center' }));
                     cv.text(translate('Audio'), ax, cy + 76, 22, '#dddddd', { literal: true, align: 'center' });

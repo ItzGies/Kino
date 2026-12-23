@@ -949,7 +949,32 @@ class TSDemux:
 
 
 # ---------------------------------------------------------------- fetch
-def ffmpeg_cmd(ffmpeg, url, headers, start_ms, vidx, aidx, audio, bridge=None):
+# Kino's Sound setting (kn-kino-d passes --sound): steady evens the level out (loud scenes held, quiet speech brought
+# up - for a car); dialogue adds a presence lift where voices are. Cheap filters with no lookahead (the sound file is
+# written as it plays). kn-ffmpeg 6.1.3 has them; an older one does not, then the sound goes as it is (have_filters).
+SOUND_AF = {
+    'steady': 'acompressor=threshold=0.06:ratio=4:attack=15:release=300:makeup=3,alimiter=limit=0.95',
+    'dialogue': 'highpass=f=90,equalizer=f=2200:t=o:w=1.4:g=5,acompressor=threshold=0.06:ratio=4:attack=15:release=300:makeup=3,alimiter=limit=0.95',
+}
+_FILTERS = {}
+
+
+def have_filters(ffmpeg, names=('acompressor', 'alimiter', 'equalizer', 'highpass')):
+    if ffmpeg not in _FILTERS:
+        try:
+            out = subprocess.run([ffmpeg, '-hide_banner', '-filters'], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=10).stdout.decode('utf-8', 'replace')
+            _FILTERS[ffmpeg] = set(w for line in out.splitlines() for w in line.split()[1:2])
+        except Exception:
+            _FILTERS[ffmpeg] = set()
+    return all(n in _FILTERS[ffmpeg] for n in names)
+
+
+def sound_af(ffmpeg, sound):
+    af = SOUND_AF.get(sound or '')
+    return af if af and have_filters(ffmpeg) else None
+
+
+def ffmpeg_cmd(ffmpeg, url, headers, start_ms, vidx, aidx, audio, bridge=None, sound=None):
     c = [ffmpeg, '-nostdin', '-hide_banner', '-loglevel', 'error', '-user_agent', UA,
          '-reconnect', '1', '-reconnect_streamed', '1', '-reconnect_on_network_error', '1', '-reconnect_delay_max', '15',
          '-rw_timeout', '30000000'] + PROBE_OPTS + tls_opts() + via(bridge) + ff_headers(headers)
@@ -958,6 +983,9 @@ def ffmpeg_cmd(ffmpeg, url, headers, start_ms, vidx, aidx, audio, bridge=None):
     c += ['-copyts', '-i', url, '-map', f'0:{vidx}', '-c:v', 'copy', '-bsf:v', 'h264_mp4toannexb']
     if audio:
         c += ['-map', f'0:{aidx}', '-c:a', 'aac', '-b:a', ABR, '-ac', str(CH), '-ar', str(SR)]
+        af = sound_af(ffmpeg, sound)
+        if af:
+            c += ['-af', af]
     c += ['-max_muxing_queue_size', '4096', '-avoid_negative_ts', 'disabled', '-f', 'mpegts',
           '-mpegts_copyts', '1', '-muxdelay', '0', '-muxpreload', '0', 'pipe:1']
     return c
@@ -1140,7 +1168,7 @@ def fetch(a):
     try:
         while True:
             demux = TSDemux(on_video, on_audio)
-            cmd = ffmpeg_cmd(a.ffmpeg, url, headers, at_ms, v['index'], au['index'], roll is not None, bridge)
+            cmd = ffmpeg_cmd(a.ffmpeg, url, headers, at_ms, v['index'], au['index'], roll is not None, bridge, getattr(a, 'sound', None))
             p = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
             errs = []
             threading.Thread(target=lambda: errs.extend(redact(p.stderr.read().decode('utf8', 'replace').splitlines(), url)[-5:]),
@@ -1237,6 +1265,7 @@ def main(argv=None):
     ap.add_argument('--ffmpeg', default=os.environ.get('KINO_FFMPEG', FFMPEG))
     ap.add_argument('--ffprobe', default=os.environ.get('KINO_FFPROBE', FFPROBE))
     ap.add_argument('--lang')
+    ap.add_argument('--sound', choices=['', 'off', 'steady', 'dialogue'], default='')   # Kino's Sound setting (SOUND_AF)
     ap.add_argument('--src-stdin', action='store_true', help='fetch: the source JSON is the first line of stdin')
     # ytfetch.py's, which the daemon may pass: taken, unused
     for o in ('--height', '--info', '--pyz', '--subs', '--lease', '--node', '--uid'):

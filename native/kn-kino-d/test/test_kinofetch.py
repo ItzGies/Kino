@@ -243,6 +243,29 @@ def main():
             d, evs, code, err = run(t, 'r/movie.mkv', start_ms=120000)
             ok(code == 0 and evs[-1]['ev'] == 'done' and 'link' in err and '(redirected)' in err, f'a redirecting link: followed once (exit {code}) {err[-200:]}')
 
+            # Movie sound (Steady volume, Dialogue boost): the filters in the ffmpeg command when that FFmpeg has them
+            sys.path.insert(0, os.path.join(HERE, '..'))
+            import importlib.util
+            spec = importlib.util.spec_from_file_location('kinofetch_mod', FETCH)
+            kf = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(kf)
+            has = kf.have_filters(FETCH_FF)
+            c = kf.ffmpeg_cmd(FETCH_FF, 'http://x/m.mkv', {}, 0, 0, 1, True, None, 'dialogue')
+            ok(('-af' in c) == has and (not has or 'equalizer' in c[c.index('-af') + 1]), f'dialogue boost: -af when the FFmpeg has the filters ({has})')
+            ok('-af' not in kf.ffmpeg_cmd(FETCH_FF, 'http://x/m.mkv', {}, 0, 0, 1, True, None, ''), 'as it is: no -af')
+            ok('-af' not in kf.ffmpeg_cmd(FETCH_FF, 'http://x/m.mkv', {}, 0, 0, 1, False, None, 'steady'), 'no sound asked: no -af')
+            ok(not kf.have_filters('/nonexistent/ffmpeg'), 'no FFmpeg there: no filters (the sound as it is)')
+            if has:
+                quiet = os.path.join(t, 'quiet.m4a')
+                subprocess.run([FF, '-v', 'error', '-y', '-f', 'lavfi', '-i', 'sine=frequency=440:sample_rate=48000', '-t', '4', '-af', 'volume=0.05', quiet], check=True)
+                outs = {}
+                for lvl in ('', 'steady'):
+                    o = os.path.join(t, 'q-' + (lvl or 'off') + '.m4a')
+                    af = kf.sound_af(FETCH_FF, lvl)
+                    subprocess.run([FETCH_FF, '-v', 'error', '-y', '-i', quiet] + (['-af', af] if af else []) + ['-c:a', 'aac', '-b:a', '128k', o], check=True)
+                    outs[lvl] = rms_at(o, 2.0)
+                ok(outs['steady'] > outs[''] * 1.8, f'steady: quiet sound brought up ({outs[""]:.4f} -> {outs["steady"]:.4f})')
+
             # 4: a file the car cannot decode
             d, evs, code, err = run(t, 'bad.mkv')
             ok(code == 1 and evs[-1]['ev'] == 'error' and evs[-1]['msg'].startswith('unsupported:'), f'4:4:4 refused: {evs[-1]}')

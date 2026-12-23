@@ -239,7 +239,7 @@ async function main() {
         tap(keys().find((k) => /^h:1:y/.test(k))); await f2(); await f2();
         assert.ok(tube.got.some((m) => m.cmd === 'play'), 'played there');
         assert.ok(!d.got.some((m) => m.cmd === 'play'), 'not on the movie service');
-        assert.ok(keys().indexOf('ov:a') < 0, 'no Audio language button for YouTube');
+        assert.ok(keys().indexOf('ov:a') >= 0, 'Sound only in YouTube, where Audio is for movies (test_kino_extras.js)');
         await back(); await f2();
         tap('rail:mode'); await f2(); await f2();
         assert.strictEqual(s.hu.settings.get('mode'), 'kino');

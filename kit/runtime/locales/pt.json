@@ -292,5 +292,11 @@
   "Denver": "Denver",
   "Phoenix": "Phoenix",
   "Los Angeles, Vancouver": "Los Angeles, Vancouver",
-  "UTC": "UTC"
+  "UTC": "UTC",
+  "Movie sound": "Som dos filmes",
+  "As it is": "Tal como está",
+  "Steady volume (quiet speech up, loud scenes down)": "Volume estável (falas baixas mais altas, cenas fortes mais baixas)",
+  "Steady volume + dialogue boost": "Volume estável + diálogos realçados",
+  "Sound only": "Só som",
+  "Show the video": "Mostrar o vídeo"
 }

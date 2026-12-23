@@ -30,7 +30,7 @@ const BAD_RE = /\b(hevc|[xh]\.?265|av1|vp9|10.?bit|hi10p?|hdr(?:10)?\+?|dolby.?v
 const LANG3 = { en: 'eng', fr: 'fre', nl: 'dut', de: 'ger', es: 'spa', it: 'ita', pt: 'por', ru: 'rus', zh: 'chi', ko: 'kor',
     pl: 'pol', ro: 'rum', sv: 'swe', da: 'dan', fi: 'fin', nb: 'nor', cs: 'cze', hu: 'hun', tr: 'tur', el: 'gre', ar: 'ara',
     he: 'heb', ja: 'jpn', uk: 'ukr', bg: 'bul', hr: 'hrv', sk: 'slo', sl: 'slv', th: 'tha', vi: 'vie', id: 'ind' };
-const KINO_CAPS = ['related', 'remote', 'proxy', 'loop', 'subs', 'subs_toggle', 'kino'];
+const KINO_CAPS = ['related', 'remote', 'proxy', 'loop', 'subs', 'subs_toggle', 'kino', 'sound_level'];   // sound_level: Steady volume, Dialogue boost (0.1.16)
 
 function key(s) {
     return crypto.createHash('sha1').update(String(s)).digest('base64').replace(/\+/g, '-').replace(/\//g, '_').slice(0, 11);
@@ -541,6 +541,7 @@ function install(Daemon, Account, h) {
         case 'playlist': return k.playlist(id);
         case 'related': return k.related(id);
         case 'audio_lang': return this.kinoAudioLang(m.lang, m.now === true);
+        case 'sound_level': return this.kinoSoundLevel(m.level, m.now === true);
         case 'thumb': return m.kind === 'poster' ? this.posterThumb(id) : this.thumb(id);
         case 'prefetch': return this.kinoPrefetch(id);
         case 'addons': return k.sendAddons();
@@ -704,7 +705,7 @@ function install(Daemon, Account, h) {
         if (job[0] !== 'fetch') return spawnJob.call(this, job);
         const s = this.kinoSrc, id = job[job.length - 2];
         const dd = job.indexOf('--');
-        job = job.slice(0, dd).concat(['--src-stdin', '--lang', this.hl || 'en'], job.slice(dd));
+        job = job.slice(0, dd).concat(['--src-stdin', '--lang', this.hl || 'en'], this.kinoSound ? ['--sound', this.kinoSound] : [], job.slice(dd));
         const child = spawnJob.call(this, job);
         const c = s && s.id === id ? s.cands[s.i] : null;
         try { child.stdin.write(JSON.stringify(c ? { url: c.url, headers: c.headers, title: s.title, lang: s.lang } : {}) + '\n'); } catch (x) { /* it died: close says */ }
@@ -751,6 +752,17 @@ function install(Daemon, Account, h) {
         const cand = s.cands[s.i];
         this.kinoKeep = cand && (lang === 'orig' || (c.audios || []).indexOf(lang) >= 0) && (c.audios || []).length > 1 ? { id: c.id, url: cand.url } : null;
         this.log('kino: sound in ' + lang + (this.kinoKeep ? ' (the same file, its other track)' : ''));
+        return this.refetch(this.kinoQuality, c.height);
+    };
+    // the app's Sound setting: off, steady (the level evened out), dialogue (and voices lifted) - kinofetch's -af. Told on
+    // connect and on a change; now (a change while a film plays): the sound fetched again from where it is
+    P.kinoSoundLevel = function (level, now) {
+        level = ['steady', 'dialogue'].indexOf(String(level)) >= 0 ? String(level) : '';
+        const was = this.kinoSound || '';
+        this.kinoSound = level;
+        const c = this.cur;
+        if (!now || level === was || !c || c.stopped) return undefined;
+        this.log('kino: sound ' + (level || 'as it is'));
         return this.refetch(this.kinoQuality, c.height);
     };
     // subtitles: the addons' (OpenSubtitles), in the app's language, kept in memory for this play
