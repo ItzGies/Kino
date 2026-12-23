@@ -14,7 +14,7 @@ import tempfile
 
 here = os.path.dirname(os.path.abspath(__file__))
 ytaud = sys.argv[1] if len(sys.argv) > 1 else os.path.join(here, 'build', 'ytaud')
-spec = importlib.util.spec_from_file_location('ytfetch', os.path.join(here, '..', 'jap-ridetube-d', 'ytfetch.py'))
+spec = importlib.util.spec_from_file_location('ytfetch', os.path.join(here, '..', 'kn-tube-d', 'ytfetch.py'))
 ytfetch = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(ytfetch)
 
