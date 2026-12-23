@@ -15,6 +15,8 @@
 // the job (the daemon's "pos <ms>") is appended to <ctl>.stdin (emptied when a job starts). <ctl> "trim" while running: one
 // {ev:trim, ms:30000, bytes:1048576}. A done ends the process even with stdin open. <ctl>.slow: SIGTERM exits only after that many ms.
 const fs = require('fs');
+// (Kino: what a test reads is written whole - a temp file renamed - so a read meanwhile never gets half of it)
+const whole = (f, s) => { fs.writeFileSync(f + '.' + process.pid, s); fs.renameSync(f + '.' + process.pid, f); };
 const path = require('path');
 const readline = require('readline');
 const ctl = process.argv[2];
@@ -33,7 +35,7 @@ if (args[0] === 'update') return update(args);
 const id = args[args.length - 2];
 let dir = args[args.length - 1];
 if (args[0] === 'extract') {
-    fs.writeFileSync(ctl + '.extract', JSON.stringify({ argv: args, served: served }));
+    whole(ctl + '.extract', JSON.stringify({ argv: args, served: served }));
     setTimeout(() => { fs.mkdirSync(path.dirname(dir), { recursive: true }); fs.writeFileSync(dir, JSON.stringify({ id: id })); say({ ev: 'info', id: id }); }, 150);
     return;
 }
@@ -42,9 +44,7 @@ const argOf = (n) => (args.indexOf(n) >= 0 ? args[args.indexOf(n) + 1] : undefin
 const stream = args.indexOf('--stream') >= 0, videoOnly = args.indexOf('--video-only') >= 0;
 const start = mode(), withHead = (start === 'head' || start === 'hold') && !videoOnly, spill = stream && start === 'spill';
 const fromMs = spill ? 0 : Number(argOf('--start-ms')) || 0;   // a spill fetches the whole video, from 0
-// (Kino: written whole - a temp file renamed - so a test reading it meanwhile never gets half of it)
-fs.writeFileSync(ctl + '.log.' + process.pid, JSON.stringify({ argv: [ctl].concat(args), served: served, env: Object.keys(process.env), cwd: process.cwd(), uid: process.getuid(), pid: process.pid }));
-fs.renameSync(ctl + '.log.' + process.pid, ctl + '.log');
+whole(ctl + '.log', JSON.stringify({ argv: [ctl].concat(args), served: served, env: Object.keys(process.env), cwd: process.cwd(), uid: process.getuid(), pid: process.pid }));
 fs.writeFileSync(ctl + '.stdin', '');
 const ram = stream && !spill && start !== 'flashwin' ? argOf('--video-dir') : undefined;
 const vdir = !stream || spill ? dir : ram || path.join(dir, 'win');
@@ -80,7 +80,7 @@ const t = setInterval(() => {
 }
 
 function update(args) {
-    fs.writeFileSync(ctl + '.update.log', JSON.stringify({ argv: [ctl].concat(args), env: Object.keys(process.env), uid: process.getuid() }));
+    whole(ctl + '.update.log', JSON.stringify({ argv: [ctl].concat(args), env: Object.keys(process.env), uid: process.getuid() }));
     let what = '';
     try { what = fs.readFileSync(ctl + '.update', 'utf8').trim(); } catch (e) { /* none */ }
     const root = path.join(args[args.indexOf('--cache-dir') + 1], 'pyz');
