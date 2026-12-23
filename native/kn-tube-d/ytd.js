@@ -11,6 +11,7 @@
 const fs = require('fs');
 const path = require('path');
 const net = require('net');
+const { Handover } = require('./handover.js');   // Kino: only one of its two services plays (docs/YOUTUBE.md)
 const https = require('https');
 const crypto = require('crypto');
 const cp = require('child_process');
@@ -18,7 +19,7 @@ const readline = require('readline');
 const proxy = require('./proxy.js');
 
 // this service's version (component.json's: test_ytd.js checks they agree), told to the app with the diagnostics
-const VERSION = '0.1.0';   // component.json's; from ItzGies/iDrive8-RideTube's jap-ridetube-d 8.1.0 (its own numbers)
+const VERSION = '0.1.1';   // component.json's; from ItzGies/iDrive8-RideTube's jap-ridetube-d 8.1.0 (its own numbers)
 const ID_RE = /^[A-Za-z0-9_-]{11}$/;
 const isVid = (id) => typeof id === 'string' && ID_RE.test(id);   // (String(['x...']) would pass ID_RE, then break path.join)
 // the audio route on iDrive 7 (measured on the car); state/audio.json overrides them (see Audio.init)
@@ -55,6 +56,9 @@ function defaults() {
         cacheDir: env.MGU_YT_CACHE || '/var/opt/kn-tube-d/cache',
         logDir: env.MGU_YT_LOGDIR || '/var/opt/kn-tube-d/log',
         sock: env.MGU_YT_SOCK || '/run/kn-tube-d/ctl.sock',
+        // Kino: the hand-over socket of this service and the other's (handover.js); in tests, next to `sock`
+        peerSock: env.MGU_KN_PEER_SOCK || null,
+        peerTheirs: env.MGU_KN_PEER_THEIRS || null,
         sockGid: 12202, // tm_oap_app
         accountFile: env.MGU_YT_ACCOUNT || '/var/opt/kn-tube-d/state/account.json',
         reportUrl: env.MGU_YT_REPORT_URL || REPORT_URL,
@@ -133,6 +137,7 @@ function defaults() {
         // been up settleS seconds (iDrive 7: at once, as ever). And the apps' code is no longer read on the unit
         // unless codeScan is set (tools/id8_collect.js reads it from a computer).
         settleS: fs.existsSync('/usr/lib/oap-mainapp21') ? 150 : 0,
+        appFloorS: 30,             // Kino: with the app connected, the wait ends at this much uptime (settleLeft)
         uptimeFile: '/proc/uptime',
         // 0.4.7: the code is read again, but only what says how the car plays for apps: the app manager's own files and
         // the three BMW apps known to play media (codeHomes) - some tens of files, not the 330 of every app - and only
@@ -2068,6 +2073,13 @@ function Daemon(o) {
         // (a search for the way to sound takes a while: the app's player says what goes on)
         note: (t) => this.emit({ ev: 'note', msg: String(t) })
     });
+    // Kino: the other service (movies, YouTube) is told to stop and let go before this one plays, and its connection is
+    // never swept as a leftover of ours (handover.js)
+    this.handover = new Handover({ self: 'kn-tube-d', log: (s) => this.log(s),
+        mine: this.opts.peerSock || path.join(path.dirname(this.opts.sock), path.basename(this.opts.sock) === 'ctl.sock' ? 'peer.sock' : path.basename(this.opts.sock, '.sock') + '.peer.sock'), theirs: this.opts.peerTheirs || undefined,
+        onYield: (from) => this.yieldTo(from), holds: () => this.audio.connId !== null && this.audio.connId !== undefined });
+    this.handover.guardSweep(this.audio);
+    this.handover.guardSweep(this.audio.a);   // (the class inside: audio7.js behind sound7.js, the iDrive 8 one behind audio8)
     this.childFetch = !this.opts.ytRequest;
     if (this.childFetch) this.opts.ytRequest = (m, u, h, b, t) => this.fetch({ method: m, url: u, headers: h, body: b, timeoutMs: t });
     this.fetchUid = null;
@@ -2516,14 +2528,29 @@ Daemon.prototype.start = async function () {
 };
 /* On iDrive 8: nothing is asked of the car until the head unit has been up settleS seconds (its own apps and the
  * Store's start first). The ctl socket is up meanwhile: search and the pages work, a play says what it waits for. */
-Daemon.prototype.waitForBoot = async function () {
+// Kino (as kn-kino-d 0.1.11): the wait ends sooner once the app has connected (hello: the app manager has started,
+// registered the apps and launched ours, so the window the 150 s keep away from is over) - at appFloorS of uptime
+// (30 s); without the app, settleS as before. On a G-series iDrive 8 the HMI was up at about 16 s.
+Daemon.prototype.settleLeft = function () {
     const want = this.opts.settleS || 0;
-    const up = () => { try { return parseFloat(fs.readFileSync(this.opts.uptimeFile, 'utf8')); } catch (e) { return Infinity; } };
-    let left = want - up();
+    if (!want) return 0;
+    let up = Infinity;
+    try { up = parseFloat(fs.readFileSync(this.opts.uptimeFile, 'utf8')); } catch (e) { /* unknown: no wait */ }
+    const floor = this.opts.appFloorS === undefined ? 30 : this.opts.appFloorS;
+    return Math.max(0, (this.appAt ? Math.min(want, floor) : want) - up);
+};
+Daemon.prototype.appSeen = function () {
+    if (this.appAt) return;
+    this.appAt = Date.now();
+    const left = this.settleLeft();
+    if (this.opts.settleS) this.log('the app is up: the car\'s audio may be asked for ' + (left > 0 ? 'in ' + Math.ceil(left) + ' s' : 'now'));
+};
+Daemon.prototype.waitForBoot = async function () {
+    let left = this.settleLeft();
     if (!(left > 0)) return;
     this.log('waiting ' + Math.ceil(left) + ' s before the car\'s audio is asked for: the head unit is starting');
     let said = 0;
-    while (!this.closed && (left = want - up()) > 0) {
+    while (!this.closed && (left = this.settleLeft()) > 0) {
         this.audio.diag.stage = 'waiting for the head unit to finish starting (' + Math.ceil(left) + ' s more)';
         // (a play asked meanwhile waits for it - audioReady: the app's player says for how long)
         if (this.state === 'preparing' && Date.now() - said > 4000) { said = Date.now(); this.emit({ ev: 'note', msg: 'The car is still starting: the sound can be asked for in ' + Math.ceil(left) + ' s...' }); }
@@ -2537,9 +2564,7 @@ Daemon.prototype.audioReady = function (ms) {
     // a play while the head unit is still starting (iDrive 8: the service keeps away for settleS) waits for the start
     // to be over, not 10 s: the driver sees the player loading, not an error to press again
     if (!this.audio.diag.ready) {
-        let up = Infinity;
-        try { up = parseFloat(fs.readFileSync(this.opts.uptimeFile, 'utf8')); } catch (e) { /* unknown: no wait to add */ }
-        const left = (this.opts.settleS || 0) - up;
+        const left = this.settleLeft();
         if (left > 0) ms += left * 1000 + (this.opts.audioStartMs === undefined ? 15000 : this.opts.audioStartMs);
     }
     return withTimeout(this.ready, ms, 'audio service').catch(() => { throw new Error(this.audio.why()); });
@@ -3100,6 +3125,7 @@ Daemon.prototype.listen = function () {
         this.sockUid = undefined;   // nothing applied yet: lockSocket sets the mode and logs it
         this.lockSocket();
         this.log('listening on ' + sock);
+        this.handover.listen();
     });
 };
 // the uid MainApp's registry gives RideTube's app (apps/jap_ridetube.json userId), null if it cannot be read or is
@@ -3281,7 +3307,7 @@ Daemon.prototype.onLine = function (line) {
     case 'playlists': return this.account.playlists();
     case 'playlist': return this.account.playlist(m.id);
     case 'send_logs': return this.sendLogs(m.app);
-    case 'hello': return this.hello(m);
+    case 'hello': this.appSeen(); return this.hello(m);
     case 'health': return this.health();
     case 'related': return this.related(m.id);
     case 'remote': return this.remote(m.on, m.lang);   // 0.4.1
@@ -3950,6 +3976,8 @@ Daemon.prototype.startAudio = async function (file, gen) {
     let size = '?';
     try { size = fs.statSync(file).size; } catch (e) { /* missing: playFile says so */ }
     this.log('audio: ' + path.basename(file) + ' (' + size + ' B) to the player');
+    await this.handover.yieldPeer();   // Kino: the other service stops and lets go of the sound first
+    if (gen !== undefined && gen !== this.gen) throw new Error('stopped during the hand-over');
     // (iDrive 8: asked once, as before - the search for the way to sound there is its own second try)
     if (this.opts.id8 || this.audio.sound) return this.audio.play(file);
     try {
@@ -4308,6 +4336,15 @@ Daemon.prototype.noSound = async function () {
     this.log('no sound through ' + name + ': the next way');
     await this.stop(null);
     return this.play(c.id, c.rect, c.fill, null, String(c.height || ''), c.skip);
+};
+// Kino: the other service is about to play (handover.js): what plays here stops (its place kept, as for any stop) and the
+// sound is let go; the app hears idle. Returns what this was doing, or null
+Daemon.prototype.yieldTo = async function (from) {
+    const was = this.cur ? (this.paused ? 'paused' : this.state) : null;
+    if (this.cur || this.restart) await this.stop('idle');
+    await this.audio.release();
+    if (was) this.log('hand-over: ' + from + ' plays: stopped (was ' + was + ')');
+    return was;
 };
 // a start under way that pause, resume and seek leave to this.restart (its first tick applies it): a play not at the
 // player yet, or a quality restart until that tick (a setTime before it is dropped)
@@ -4814,6 +4851,7 @@ Daemon.prototype.watchdog = function () {
 
 Daemon.prototype.close = async function () {
     this.closed = true;   // no download starts from here (a stop, a late client-gone)
+    this.handover.close();
     if (this.micHeld) { clearTimeout(this.micHeld.timer); this.micHeld = null; }
     if (this.audioKick) this.audioKick();
     this.timers.forEach(clearInterval);

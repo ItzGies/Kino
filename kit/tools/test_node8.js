@@ -16,8 +16,11 @@ fs.readdirSync(path.join(root, 'apps')).forEach((a) => { if (fs.existsSync(path.
 // Kino's service runs on the unit's Node 8 as well (its unit: /usr/bin/node; thumb.js is run by jap-node22), on both
 // cars; its iDrive 8 sound module will sit in audio8/
 const svc = path.join('native', 'kn-kino-d');
-['ytd.js', 'audio7.js', 'kino.js', 'health.js', 'proxy.js', 'remote.js'].forEach((f) => { if (fs.existsSync(path.join(root, svc, f))) files.push(path.join(svc, f)); });
+['ytd.js', 'audio7.js', 'handover.js', 'kino.js', 'health.js', 'proxy.js', 'remote.js'].forEach((f) => { if (fs.existsSync(path.join(root, svc, f))) files.push(path.join(svc, f)); });
 if (fs.existsSync(path.join(root, svc, 'audio8'))) files.push(...js(path.join(svc, 'audio8')));
+// and the YouTube service (its unit: /usr/bin/node too; thumb.js on jap-node22)
+const tube = path.join('native', 'kn-tube-d');
+['ytd.js', 'audio7.js', 'sound7.js', 'handover.js', 'sound.js', 'sdkread.js', 'health.js', 'proxy.js', 'remote.js'].forEach((f) => { if (fs.existsSync(path.join(root, tube, f))) files.push(path.join(tube, f)); });
 
 let acorn = null;
 try {

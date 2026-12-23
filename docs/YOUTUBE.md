@@ -33,11 +33,14 @@ BeeMTube2 plus the fuller search - every result, more as you scroll, a creator's
 1. **The service in, both cars** (this branch): copied as it is (2018d27), then renamed; `sound7.js`; tests run with
    both sound classes; built and committed by the prebuilt workflow (ytdlp.pyz from yt-dlp's pinned release, ytaud,
    Kino's ytdec); listed in `mgu-repo.json` but needed by nothing yet.
-2. **Only one plays.** Both services use source 1046 to sink 1024 (iDrive 7) or the dynamic player (iDrive 8), the
-   one video layer and the cluster. Before one plays, the other stops and lets go of the sound (each service's start
-   also drops any connection of source 1046 it finds, so a service restarting during the other's play would cut it:
-   the hand-over has to say who plays). On iDrive 8 kn-tube-d waits 150 s after the start before it asks the car
-   for anything, as the fork does; Kino's "until the app connects, 30 s at least" goes there too.
+2. **Only one plays** (done: kn-kino-d 0.1.13, kn-tube-d 0.1.1). `handover.js`, the same file in both services:
+   each listens on `/run/<name>/peer.sock` (root only; the control socket takes one client, the app, and a second
+   would drop it). Before a service gives the car a file it asks the other to yield: the other stops what it plays
+   (its place kept, as for any stop; its app hears idle) and lets go of the sound, then answers; no answer in 8 s
+   and it plays anyway, said in the log. The sweeps of source 1046 (at the start, and after a failed disconnect)
+   drop nothing while the other holds the sound. A service alone (the other not installed) goes on as before.
+   iDrive 8: kn-tube-d's start no longer keeps away 150 s when the app has connected: as kn-kino-d, until 30 s of
+   uptime then (settleLeft), 150 s without the app.
 3. **YouTube pages in the Kino app**: Home, Subscriptions, search with the creators and every result, a channel,
    Library and playlists, the TV sign-in, in Kino's look (banner, shelves, two-line titles, ticks, spinner, player).
 4. **Cars**: the iDrive 7 car first, then the iDrive 8 car (Store logs and the app's Diagnostics page).

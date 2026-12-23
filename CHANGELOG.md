@@ -276,3 +276,11 @@ First version, forked from RideTube (app 0.7.4, jap-ridetube-d 0.5.15; its histo
   runs the service's tests with both sound classes; listed in mgu-repo.json, needed by nothing yet (step 3 adds the
   app's YouTube mode). `tools/tube_diff.py` shows what the fork changed since the copy.
 
+## Only one plays (step 2 of docs/YOUTUBE.md): kn-kino-d 0.1.13, kn-tube-d 0.1.1
+
+- `handover.js` (the same file in both services, checked by the build): before either service gives the car a file,
+  the other stops and lets go of the sound; a start's sweep of old connections leaves the other's alone. Each service
+  has a private socket for this (`/run/<name>/peer.sock`), since the control socket takes only the app.
+- kn-tube-d on iDrive 8: the start waits until the app has connected and the unit has been up 30 s, not 150 s
+  (kn-kino-d's 0.1.11 rule).
+

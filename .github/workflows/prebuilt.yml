@@ -20,6 +20,7 @@ on:
       - kit/tools/oapgen/gen.js
       - native/kn-kino-d/audio7.js
       - native/kn-kino-d/audio8/**
+      - native/kn-kino-d/handover.js
       - native/kn-tube-d/**
       - native/ytaud/**
       # the iDrive 8 app (apps/kn_kino8) is made from these
@@ -101,6 +102,8 @@ jobs:
           # one file for both services: iDrive 7's sound and iDrive 8's sound.js (docs/YOUTUBE.md)
           cmp native/kn-kino-d/audio7.js native/kn-tube-d/audio7.js
           cmp native/kn-kino-d/audio8/sound.js native/kn-tube-d/sound.js
+          cmp native/kn-kino-d/handover.js native/kn-tube-d/handover.js
+          node native/kn-kino-d/test/test_handover.js
           cd native/kn-tube-d
           sh tools/build_pyz.sh python3.12
           [ -f vendor/jpeg-js/decoder.js ] || sh tools/vendor_jpeg.sh

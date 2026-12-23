@@ -5508,6 +5508,67 @@ async function main() {
         fs.rmSync(path.join(cache, 'AudioDown01'), { recursive: true, force: true });
     });
 
+    await t('Kino hand-over (docs/YOUTUBE.md): the movie service is told to stop before the car gets a file; told by it, this stops and lets go; its connection is no leftover', async () => {
+        const { Handover } = require('../handover.js');
+        let holds = true;
+        const yields = [];
+        const kinoSock = path.join(tmp, 'kino-peer.sock');
+        const kino = new Handover({ self: 'kn-kino-d', mine: kinoSock, theirs: path.join(tmp, 'peer.sock'), log: () => {},
+            onYield: async (from) => { yields.push({ from: from, connects: called('connect').length, files: called('playFile').length }); holds = false; return 'playing'; },
+            holds: () => holds });
+        assert.strictEqual(await kino.listen(), true);
+        d.handover.theirs = kinoSock;
+        try {
+            c.send({ cmd: 'stop' });
+            await sleep(300);
+            mkVideo('HandOver001', { mtime: Date.now() });
+            c.clear(); calls.length = 0; setMode('ok');
+            c.send({ cmd: 'play', id: 'HandOver001', rect: '640x360' });
+            await c.waitFor((x) => x.ev === 'state' && x.state === 'playing', 8000);
+            assert.ok(yields.length >= 1, 'asked to yield');
+            assert.deepStrictEqual(yields[0], { from: 'kn-tube-d', connects: 0, files: 0 }, 'before the car was asked for anything');
+            assert.ok(logs.some((l) => /^hand-over: kn-kino-d was playing: stopped, the sound let go/.test(l)));
+            assert.strictEqual(await kino.peerHolds(), true, 'this holds the sound');
+            // the movie service plays: this stops (idle) and lets go
+            const r = await kino.yieldPeer();
+            assert.ok(r && (r.was === 'playing' || r.was === 'paused'), JSON.stringify(r));
+            await c.waitFor((x) => x.ev === 'state' && x.state === 'idle', 8000);
+            assert.ok(d.audio.connId === null || d.audio.connId === undefined, 'no connection kept');
+            assert.ok(called('disconnect').length >= 1, 'disconnected');
+            assert.ok(!conns.some((x) => x.sourceID === 1046), JSON.stringify(conns));
+            assert.ok(logs.some((l) => /^hand-over: kn-kino-d plays: stopped \(was (playing|paused)\)/.test(l)));
+            // the movie service's connection is no leftover of ours
+            const a = d.audio.a || d.audio;   // (iDrive 7: audio7.js inside sound7.js; the fork's class itself)
+            holds = true;
+            conns.push({ mainConnectionID: 901, sourceID: 1046, sinkID: 1024 });
+            assert.strictEqual(await a.dropLeftovers(), 0);
+            assert.ok(conns.some((x) => x.mainConnectionID === 901), 'kept');
+            holds = false;
+            assert.ok(await a.dropLeftovers() >= 1);
+            assert.ok(!conns.some((x) => x.mainConnectionID === 901), 'an earlier run\'s: dropped');
+        } finally {
+            kino.close();
+            d.handover.theirs = '/run/kn-kino-d/peer.sock';
+            fs.rmSync(path.join(cache, 'HandOver001'), { recursive: true, force: true });
+        }
+    });
+
+    await t('Kino: iDrive 8, the start\'s wait ends at appFloorS once the app has said hello (else settleS)', async () => {
+        const up = path.join(tmp, 'uptime.k');
+        fs.writeFileSync(up, '60.00 0.00\n');
+        const x = new Daemon({ someip: someip, srcGen: srcGen, cacheDir: cache, logDir: tmp, sock: path.join(tmp, 'ctlk.sock'), stateDir: path.join(tmp, 'stk'),
+            noSetuid: true, spare: false, resume: false, fetchRetryMs: [], accountFile: path.join(tmp, 'acctk.json'), settleS: 150, appFloorS: 30, uptimeFile: up, log: () => {} });
+        assert.strictEqual(Math.round(x.settleLeft()), 90);
+        x.appSeen();
+        assert.strictEqual(x.settleLeft(), 0, 'up 60 s, the app there: now');
+        fs.writeFileSync(up, '12.00 0.00\n');
+        assert.strictEqual(Math.round(x.settleLeft()), 18, 'up 12 s: until 30 s');
+        const y = new Daemon({ someip: someip, srcGen: srcGen, cacheDir: cache, logDir: tmp, sock: path.join(tmp, 'ctlk2.sock'), stateDir: path.join(tmp, 'stk2'),
+            noSetuid: true, spare: false, resume: false, fetchRetryMs: [], accountFile: path.join(tmp, 'acctk2.json'), settleS: 0, uptimeFile: up, log: () => {} });
+        y.appSeen();
+        assert.strictEqual(y.settleLeft(), 0, 'iDrive 7: no wait');
+    });
+
     c.destroy();
     await d.close();
     console.log(results.join('\n'));
