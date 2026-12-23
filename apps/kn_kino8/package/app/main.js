@@ -98,7 +98,7 @@ function geom(poster) {
     PER_ROW = Math.floor((W - TILE_X - TW) / PITCH) + 1;
 }
 let TILE_H = TH + 98;
-const HEAD_H = 50, SHELF_GAP = 30, GRID_GAP = 22;   // a tile with its text; a shelf's title row
+const HEAD_H = 50, SHELF_GAP = 30, GRID_GAP = 22, CHIPS_H = 82;   // CHIPS_H: a row of tabs (a series' seasons)   // a tile with its text; a shelf's title row
 const VOL_MS = 2000;                                     // the volume pill shows this long after a change
 const VOL_VIS_MAX = 100, VOL_RAW_MAX = 60;               // visual scale is 0..100; raw MainSink fallback starts at 60 and grows if higher
 const MSP_ENT_VOL = 44, NT_ENT_VOL = 1, NT_ACT_VOL = 91; // CommandControl MainSink visual volume property and notifications
@@ -1046,6 +1046,10 @@ mgu.run({
         }
         setInterval(() => { try { sync(); } catch (e) { log.error('sync', e); } }, 250);
         setInterval(() => { if (buffering() && mode === 'player') dirty = true; }, 80);   // (the spinner turns)
+        // (Kino) the next episode got ready: once the Next episode button would show, its stream is looked up ahead (the
+        // service keeps it 10 min), so Next episode or Up next starts without the lookup's wait
+        let warmedNext = null;
+        setInterval(() => { const r = creditsNext(); if (r && warmedNext !== r.id) { warmedNext = r.id; log.info('next episode: looked up ahead'); kinoModel.prefetch(r.id); } }, 5000);
         let lastMinute = '';
         setInterval(() => { const m = tz.hhmm(settings.get('timezone')); if (m !== lastMinute) { lastMinute = m; dirty = true; } }, 5000);   // (the clock's minute)
         // the featured title turns (Movies, Series) while the page is at its top and the hero is not the one picked
@@ -1625,6 +1629,10 @@ mgu.run({
                     if (sc.items.length) { rows.push({ hero: true, label: sc.title, items: sc.items.slice(0, 1), all: sc.items, y, h: HERO_H + SHELF_GAP, title: null }); y += HERO_H + SHELF_GAP; }
                     return;
                 }
+                if (sc.chips) {   // a row of tabs (a series' seasons): pills, one target each
+                    rows.push({ chips: true, items: sc.items, all: sc.items, y, h: CHIPS_H, title: null }); y += CHIPS_H;
+                    return;
+                }
                 const poster = isPosterSec(sc);
                 geom(poster);
                 const chunks = sc.grid ? [] : [sc.items];
@@ -1657,6 +1665,19 @@ mgu.run({
                     if (shown) drawHero(cv, r, y, key, row.label);
                     const run = r.pl ? () => openPlaylist(r) : () => play(r.id, r, row.all);
                     if (cv.own) { cv.target(X0, y, W - X0 - 20, HERO_H, run, key, 26); where[key] = { ri, i: 0 }; }
+                    return;
+                }
+                if (row.chips) {   // tabs: the picked one in the accent, the focused one white
+                    let x = X0;
+                    row.items.forEach((c, i) => {
+                        const key = letter + ':' + ri + ':' + c.id, f = key === focusKey, w = cv.textWidth(c.title, 24, LITB) + 52;
+                        if (shown) {
+                            cv.roundRect(x, y + 8, w, 52, 26, f ? '#ffffff' : c.sel ? C.red : C.card);
+                            cv.text(c.title, x + w / 2, y + 42, 24, f ? C.bg : '#ffffff', { literal: true, font: 'bold', align: 'center' });
+                        }
+                        if (cv.own) { cv.target(x - 4, y + 4, w + 8, 60, c.act, key, 28); where[key] = { ri, i }; }
+                        x += w + 14;
+                    });
                     return;
                 }
                 if (row.title && shown) {
@@ -1859,6 +1880,34 @@ mgu.run({
             }
             drawPage(cv, [{ title: translate('My series'), sub: count(p.items.length, '{count} series', '{count} series'), items: p.items, grid: true, pl: true }]);
         }
+        // (Kino) a series by season: Up next (the episode after the last one watched), the seasons as tabs with what was
+        // watched of each, then the picked season's episodes (stills, progress, ticks). The season opens at Up next's.
+        const SEASON_RE = /\bS(\d+) ?E(\d+)\b/;
+        const seasonOf = (r) => { const m = SEASON_RE.exec(String((r && r.title) || '')); return m ? Number(m[1]) : null; };
+        const seasonSel = {};
+        function seasonSections(p, vids) {
+            const eps = vids.filter((r) => seasonOf(r) !== null);
+            if (!model.can('kino') || eps.length < 2 || eps.length < vids.length * 0.8) return null;
+            const seasons = eps.map(seasonOf).filter((s, i, a) => a.indexOf(s) === i).sort((a, b) => a - b);
+            const done = (r) => !!(model.pos[r.id] && model.pos[r.id].done);
+            let last = -1;
+            eps.forEach((r, i) => { if (model.pos[r.id]) last = i; });
+            const up = last < 0 ? null : done(eps[last]) ? eps[last + 1] || null : eps[last];
+            if (seasonSel[p.id] === undefined || seasons.indexOf(seasonSel[p.id]) < 0) seasonSel[p.id] = up ? seasonOf(up) : seasons[0];
+            const cur = seasonSel[p.id], inSeason = eps.filter((r) => seasonOf(r) === cur), seen = inSeason.filter(done).length;
+            const out = [];
+            if (up) out.push({ title: translate('Up next'), sub: p.title || null, items: [up] });
+            if (seasons.length > 1) {
+                out.push({ chips: true, items: seasons.map((s) => {
+                    const se = eps.filter((r) => seasonOf(r) === s), w = se.filter(done).length;
+                    return { id: 'season' + s, title: message('Season {number}', { number: s }) + (w ? '  ·  ' + w + '/' + se.length : ''), sel: s === cur,
+                        act: () => { seasonSel[p.id] = s; dirty = true; } };
+                }) });
+            }
+            out.push({ title: seasons.length > 1 || !up ? message('Season {number}', { number: cur }) : (p.title || translate('Episodes')),
+                sub: message('{watched} of {count} watched', { watched: seen, count: inSeason.length }) + (p.loading ? ' · ' + translate('Loading...') : ''), items: inSeason, grid: true });
+            return out;
+        }
         function drawPlaylist(cv) {
             const p = model.plist;
             if (!model.connected) return say(cv, OFF, OFF2);
@@ -1868,6 +1917,8 @@ mgu.run({
             // as Watch later: members-only videos (the setting off) and hidden channels left out, and said so
             const vids = shown(p.items), off = p.items.length - vids.length;
             if (!vids.length) return say(cv, message('Nothing to show in {name}', { name: p.title || translate('this playlist') }), count(off, '{count} video hidden: members-only (Settings) or a hidden channel', '{count} videos hidden: members-only (Settings) or a hidden channel'));
+            const bySeason = seasonSections(p, vids);
+            if (bySeason) return drawPage(cv, bySeason);
             drawPage(cv, [{ title: p.title || translate('Playlist'), sub: count(vids.length, '{count} episode', '{count} episodes') + (off ? ' · ' + count(off, '{count} hidden', '{count} hidden') : '') + (p.loading ? ' · ' + translate('Loading...') : ''), items: vids, grid: true }]);
         }
         // not signed in: a QR code for the sign-in page, the code to enter there in big letters, on a card
@@ -2049,7 +2100,7 @@ mgu.run({
             cv.fillRect(0, 0, SW, SH, C.bg);
             const x0 = LX + 46, top = 40, ch = model.channel || (model.item(model.id) || {}).channel;
             cv.text('Kino', x0, top + 30, 34, '#ffffff', LITB);
-            const chip = translate('Podcast mode · driving'), cw = cv.textWidth(chip, 22, LIT) + 40;
+            const chip = translate(soundOnlyNow() && !noVideo() ? 'Sound only' : 'Podcast mode · driving'), cw = cv.textWidth(chip, 22, LIT) + 40;
             cv.roundRect(x0 + 170, top, cw, 40, 20, C.ph);
             cv.text(chip, x0 + 170 + cw / 2, top + 28, 22, C.dim, { literal: true, align: 'center' });
             // Repeat: a pill after the chip (pink while on), its target larger than it

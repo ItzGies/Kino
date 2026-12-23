@@ -1,7 +1,7 @@
 {
  "id": "kn_kino8",
  "title": "Kino",
- "version": "0.8.0",
+ "version": "0.9.1",
  "screens": [
   {
    "name": "VIEW",

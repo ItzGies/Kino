@@ -298,5 +298,7 @@
   "Steady volume (quiet speech up, loud scenes down)": "Ровная громкость (тихая речь громче, громкие сцены тише)",
   "Steady volume + dialogue boost": "Ровная громкость + чёткие диалоги",
   "Sound only": "Только звук",
-  "Show the video": "Показать видео"
+  "Show the video": "Показать видео",
+  "Season {number}": "Сезон {number}",
+  "{watched} of {count} watched": "Просмотрено {watched} из {count}"
 }

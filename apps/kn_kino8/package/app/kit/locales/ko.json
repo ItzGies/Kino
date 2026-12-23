@@ -299,5 +299,7 @@
   "Steady volume (quiet speech up, loud scenes down)": "고른 음량 (작은 대사는 크게, 큰 장면은 작게)",
   "Steady volume + dialogue boost": "고른 음량 + 대사 강조",
   "Sound only": "소리만",
-  "Show the video": "동영상 보기"
+  "Show the video": "동영상 보기",
+  "Season {number}": "시즌 {number}",
+  "{watched} of {count} watched": "{count}개 중 {watched}개 시청"
 }
