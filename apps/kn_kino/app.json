@@ -7,7 +7,7 @@
     "loggingId": "KNB8",
     "description": "Movies and series in the car, for iDrive 8, from Stremio addons (Cinemeta's catalogs built in; add stream addons from the phone page): the sound through the car's media player, the picture only while parked (a podcast view while driving). Touch only. Needs the kn-kino-d tool and the GPU renderer (mgu-render). In development."
   },
-  "version": "0.6.1",
+  "version": "0.7.0",
   "license": "GPL-3.0-or-later",
   "vendor": "custom",
   "loggingId": "OAK7",
@@ -223,6 +223,78 @@
       ]
     },
     {
+      "key": "timezone",
+      "label": "Time zone (the clock and \"Ends at\")",
+      "type": "choice",
+      "default": "off",
+      "options": [
+        [
+          "off",
+          "Off (no clock)"
+        ],
+        [
+          "london",
+          "London, Dublin, Lisbon"
+        ],
+        [
+          "brussels",
+          "Brussels, Paris, Amsterdam, Berlin"
+        ],
+        [
+          "helsinki",
+          "Helsinki, Athens, Bucharest"
+        ],
+        [
+          "istanbul",
+          "Istanbul, Moscow"
+        ],
+        [
+          "dubai",
+          "Dubai"
+        ],
+        [
+          "india",
+          "India"
+        ],
+        [
+          "singapore",
+          "Singapore, Hong Kong, Perth"
+        ],
+        [
+          "tokyo",
+          "Tokyo, Seoul"
+        ],
+        [
+          "sydney",
+          "Sydney, Melbourne"
+        ],
+        [
+          "newyork",
+          "New York, Toronto"
+        ],
+        [
+          "chicago",
+          "Chicago"
+        ],
+        [
+          "denver",
+          "Denver"
+        ],
+        [
+          "phoenix",
+          "Phoenix"
+        ],
+        [
+          "losangeles",
+          "Los Angeles, Vancouver"
+        ],
+        [
+          "utc",
+          "UTC"
+        ]
+      ]
+    },
+    {
       "key": "fill",
       "label": "Fill the screen (crops the video; off: black side bars)",
       "type": "bool",
@@ -304,6 +376,12 @@
           "Русский"
         ]
       ]
+    },
+    {
+      "key": "continue_card",
+      "label": "On start: offer to continue what you watched last",
+      "type": "bool",
+      "default": true
     },
     {
       "key": "repeat",

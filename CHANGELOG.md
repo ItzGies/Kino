@@ -312,3 +312,15 @@ First version, forked from RideTube (app 0.7.4, jap-ridetube-d 0.5.15; its histo
   runs, the sound connection, the hand-over, the decoder's and its own last log lines (tokens and ids removed as in a
   log report); the YouTube service its own page. Refresh asks both again.
 
+## Kino 0.7.0: batch 1 of the design and comfort ideas
+
+- A clock in the top bar and "Ends at 21:47" in the player: Settings > Time zone (off by default; the head unit's
+  clock is UTC and its Node 8 has no zone data, so apps/kn_kino/tz.js has the zones and their summer-time rules for
+  Europe, the US and Australia; kit/tools/test_tz.js checks the changes).
+- On start: "Continue <title>" - the last thing left part-way in the last week, a movie or a YouTube video; one press
+  plays it. Setting: On start: offer to continue what you watched last.
+- Paused a while: a pause screen (the title, its line, the time left and when it would end) instead of a frozen frame
+  with buttons; any touch brings the controls back.
+- YouTube mode's accent is red (pages and sheets); Movies & Series keeps the coral.
+- The featured picture's colour tints the page under the banner.
+

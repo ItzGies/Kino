@@ -72,6 +72,7 @@ function count(n, one, other, tr) {
 const { setImage } = require('./kit/record');
 const { HMI, PAGE, ID8 } = require('./kit/display');
 const Parked = require('./kit/parked');
+const tz = require('./tz');   // local time from the Time zone setting (the head unit's clock is UTC)
 const { Touchpad, TouchMode, MODE: PAD_MODE } = require('./kit/touchpad');
 const { Ctl, Model, clock, SOCKET, TUBE_SOCKET, FEEDS, SHELF_MAX, followStoreProxy, driveLock } = require('./yt');
 const { spell } = require('./speller');
@@ -168,6 +169,9 @@ mgu.run({
         let tube = settings.get('mode') === 'youtube';
         let model = tube ? tubeModel : kinoModel;
         NAMES = tube ? TUBE_NAMES : KINO_NAMES;
+        // the accent follows the mode: Kino's coral, YouTube's red (the pages' C.red, the kit's sheets by the theme)
+        const ACCENT = { kino: '#ff6a3d', tube: '#ff3b47' };
+        const accent = () => { C.red = tube ? ACCENT.tube : ACCENT.kino; if (settings.get('theme') !== (tube ? 'kinotube' : 'kino')) settings.set('theme', tube ? 'kinotube' : 'kino'); };
         const models = [kinoModel, tubeModel];
         // yt-dlp updates (the daemon fetches the newest yt-dlp release itself): the setting, told on connect and on a change
         models.forEach((m) => { m.ytdlpAuto = settings.get('ytdlp_auto') !== false; });
@@ -229,6 +233,33 @@ mgu.run({
         };
         wire(ctl, kinoModel, 'kn-kino-d');
         wire(tubeCtl, tubeModel, 'kn-tube-d');
+        // On start: "Continue <title> from 34:12" - the last thing watched, a movie or a YouTube video, left part-way in
+        // the last week. Offered once, a few seconds in (both services have said where things were left), only on the
+        // first page and when nothing plays; the setting continue_card turns it off.
+        const startedAt = Date.now();
+        let continueOffered = false;
+        function offerContinue() {
+            if (continueOffered || Date.now() - startedAt > 30000) return;
+            if (settings.get('continue_card') === false || !ctx.sheet || mode !== 'home') { continueOffered = true; return; }
+            if (kinoModel.active() || tubeModel.active()) { continueOffered = true; return; }
+            const left = [[kinoModel, false], [tubeModel, true]].map((p) => {
+                const r = (p[0].resume || [])[0], at = r && p[0].pos[r.id];
+                return r && at && at.total > 0 && Date.now() - (at.at || 0) < 7 * 86400000 ? { r: r, p: at, tube: p[1] } : null;
+            }).filter(Boolean).sort((a, b) => (b.p.at || 0) - (a.p.at || 0));
+            if (!left.length) return;
+            continueOffered = true;
+            const c = left[0];
+            const { cardSheet } = require('./kit/sheet');
+            log.info('continue: offered ' + (c.tube ? 'YouTube' : 'Movies & Series'));
+            ctx.sheet(cardSheet({
+                title: 'Continue', heading: String(c.r.title || ''), subtitle: () => translate(c.tube ? 'YouTube' : 'Movies & Series'),
+                rows: [['Where', clock(c.p.ms) + ' / ' + clock(c.p.total)], ['Left', message('{minutes} min', { minutes: Math.max(1, Math.ceil((c.p.total - c.p.ms) / 60000)) })]],
+                actions: [{ label: 'Not now', run: () => 'close' },
+                    { label: 'Continue', primary: true, run: () => { setTube(c.tube); play(c.r.id, c.r); return 'close'; } }],
+            }));
+        }
+        setTimeout(offerContinue, 4000);
+        setTimeout(offerContinue, 9000);   // (a service slow to answer: once more)
         // Movies & Series <-> YouTube: the pages draw from the other service; each mode's pages start at its Home
         function setTube(on) {
             if (on === tube) return;
@@ -236,6 +267,7 @@ mgu.run({
             model = on ? tubeModel : kinoModel;
             NAMES = on ? TUBE_NAMES : KINO_NAMES;
             settings.set('mode', on ? 'youtube' : 'kino');
+            accent();
             log.info('mode: ' + (on ? 'YouTube' : 'Movies & Series'));
             Object.keys(view).forEach((k) => { delete view[k]; });
             Object.keys(backKey).forEach((k) => { delete backKey[k]; });
@@ -910,6 +942,25 @@ mgu.run({
             he: 'עברית', ar: 'العربية', hi: 'हिन्दी', uk: 'Українська', ro: 'Română', bg: 'Български', hr: 'Hrvatski', sr: 'Srpski', sk: 'Slovenčina', sl: 'Slovenščina' };
         const langName = (l) => (l === 'orig' ? translate('Original') : LANG_NAMES[l] || l.toUpperCase());
         function wake() { ovUntil = Date.now() + OVERLAY_MS; dirty = true; kick(); }
+        // the pause screen (paused, the controls gone): the picture dimmed, the title, its line, a short description,
+        // what is left (and when it would end); any touch or the controller brings the controls back
+        function pauseScreen(cv, SW, SH) {
+            const it = model.item(model.id) || {}, x = 90, w = Math.min(SW * 0.55, 980);
+            for (let k = 0; k < 20; k++) cv.fillRect(Math.floor(k * SW / 20), 0, Math.ceil(SW / 20) + 1, SH, [11, 15, 23, Math.round(240 - 170 * Math.pow(k / 19, 1.4))]);   // (dark at the left, the picture shows at the right)
+            cv.text(translate('Paused'), x, SH * 0.30, 26, C.red, LITB);
+            const lines = wrap(cv, String(model.title || it.title || ''), w, 52, LITB).slice(0, 2);
+            lines.forEach((l, i) => cv.text(l, x, SH * 0.30 + 64 + i * 60, 52, '#ffffff', LITB));
+            let y = SH * 0.30 + 64 + lines.length * 60;
+            const meta = [it.channel].concat(Array.isArray(it.meta) ? it.meta : []).filter((m) => typeof m === 'string' && m).join('  ·  ');
+            if (meta) { cv.text(fit(cv, meta, 26, w, LIT), x, y, 26, C.dim, LIT); y += 44; }
+            const desc = String(it.desc || it.description || '');
+            if (desc) { wrap(cv, desc, w, 24, LIT).slice(0, 3).forEach((l, i) => cv.text(l, x, y + i * 34, 24, '#c9d0dc', LIT)); y += 3 * 34 + 10; }
+            const left = model.total > 0 ? model.total - model.elapsed : 0, ends = endsAt();
+            if (left > 0) cv.text(message('{minutes} min left', { minutes: Math.max(1, Math.ceil(left / 60000)) }) + (ends ? '  ·  ' + message('Ends at {time}', { time: ends }) : ''), x, y + 20, 26, '#ffffff', LITB);
+            playGlyphHint(cv, x, SH - 90);
+        }
+        // "Press to play" with a small play disc, under the pause screen
+        function playGlyphHint(cv, x, y) { cv.circle(x + 22, y, 22, C.red); tri(cv, x + 25, y, 10, '#ffffff'); cv.text(translate('Touch to play on'), x + 62, y + 9, 24, '#dddddd', LIT); }
         // the overlay's -10 s / +10 s (#18): a tap (finger or controller press) seeks 10 s; held SKIP_HOLD_MS the
         // button turns into previous / next video, and letting go takes it. skipHold: {dir, armed, t} while held
         let skipHold = null;
@@ -934,7 +985,7 @@ mgu.run({
             wake();
         };
         // it stays while there is no moving picture to look at
-        const pinned = () => Date.now() < qMenuUntil || model.state !== 'playing' || !videoShown || noVideo() || !!askSeg() || !!scrub || !!model.resumedNow(Date.now()) || !!paneBody;   // (paneBody: the pane drawn in the last frame)
+        const pinned = () => Date.now() < qMenuUntil || (model.state !== 'playing' && model.state !== 'paused') || ((!videoShown || noVideo()) && model.state !== 'paused') || !!askSeg() || !!scrub || !!model.resumedNow(Date.now()) || !!paneBody;   // (paneBody: the pane drawn in the last frame)
         const overlay = () => pinned() || Date.now() < ovUntil;
         // a tap beside the controls (no target): hides them
         if (ctx.onTap) ctx.onTap(() => { if (mode === 'player' && !pinned() && overlay()) { ovUntil = 0; dirty = true; } });
@@ -976,6 +1027,8 @@ mgu.run({
         }
         setInterval(() => { try { sync(); } catch (e) { log.error('sync', e); } }, 250);
         setInterval(() => { if (buffering() && mode === 'player') dirty = true; }, 80);   // (the spinner turns)
+        let lastMinute = '';
+        setInterval(() => { const m = tz.hhmm(settings.get('timezone')); if (m !== lastMinute) { lastMinute = m; dirty = true; } }, 5000);   // (the clock's minute)
         // the featured title turns (Movies, Series) while the page is at its top and the hero is not the one picked
         const HERO_TURN_MS = 8000;
         const heroAt = {};
@@ -1002,6 +1055,7 @@ mgu.run({
         const LIT = { literal: true }, LITB = { literal: true, font: 'bold' };
         // Kino's look: a blue-black night, a warm coral accent (red: the accent's old name), teal for focus, gold stars
         const C = { bg: '#0b0f17', card: '#161c28', ph: '#1c2433', text: '#eef1f6', dim: '#8f99ad', red: '#ff6a3d', cyan: '#43d3c0', amber: '#ffc94d', line: '#26304a', focus: '#43d3c0' };   // YouTube's dark greys   // red: the accent (neon pink)
+        accent();   // (the mode's accent from the start: C.red)
         const browsing = () => mode !== 'player';
 
         // thumbs: a pool of picture ids by video, least recently drawn reused (the renderer holds 64 pictures an app)
@@ -1239,7 +1293,11 @@ mgu.run({
             btn('search', 'Search');
             btn('mode', tube ? 'Movies & Series' : 'YouTube');   // the other mode, one press away
             if ((model.active() && mode !== 'player') || otherPlaying()) btn('player', 'Now playing', C.red);
+            const now = tz.hhmm(settings.get('timezone'));   // the clock, left of the buttons (Time zone: off shows none)
+            if (now && draw) cv.text(now, rx - 4, cy + 10, 28, C.text, { literal: true, font: 'bold', align: 'right' });
         }
+        // "Ends at 21:47": now plus what is left (none with the clock off, the length unknown, or a live stream)
+        const endsAt = () => { const left = model.total - model.elapsed; return model.total > 0 && left > 0 ? tz.hhmm(settings.get('timezone'), Date.now() + left) : ''; };
 
         // the tile the controller or the touchpad's pointer is on: a lighter card in a white frame, seen at a glance
         // the tile the controller or the touchpad's pointer is on: a teal ring round its picture, seen at a glance
@@ -1340,6 +1398,26 @@ mgu.run({
             }
             cv.gradientRect(x0, end - 190, w, 190, [[0, '#0b0f1700'], [1, C.bg]]);
             cv.noclip();
+            // the featured picture's colour: a soft glow from under the banner into the page, so each title feels its own
+            const tc = th && tint(r.id, th);
+            if (tc && bottom > end - 40) cv.gradientRect(x0, end - 40, w, Math.min(560, bottom - end + 40), [[0, tc + '38'], [0.45, tc + '14'], [1, tc + '00']]);
+        }
+        // a picture's colour (cached per id): its pixels' average, its brightness kept moderate - a tint, not a paint
+        const tints = new Map();
+        function tint(id, th) {
+            if (tints.has(id)) return tints.get(id);
+            const b = th.buf, n = th.w * th.h;
+            let r = 0, g = 0, bl = 0, k = 0;
+            for (let i = 0; i < n; i += 7) { const o = i * 4, s = Math.max(b[o], b[o + 1], b[o + 2]) - Math.min(b[o], b[o + 1], b[o + 2]); const wt = 1 + s / 32; r += b[o] * wt; g += b[o + 1] * wt; bl += b[o + 2] * wt; k += wt; }
+            let c = k ? [r / k, g / k, bl / k] : null;
+            if (c) {
+                const m = Math.max(c[0], c[1], c[2], 1), lift = Math.min(3, 200 / m);   // (a dark picture's colour brought up to be seen)
+                c = c.map((v) => Math.round(Math.min(255, v * lift)));
+            }
+            const hex = c && c.reduce((m, v) => m < 0 ? m : m + ('0' + v.toString(16)).slice(-2), '#');
+            if (tints.size > 200) tints.clear();
+            tints.set(id, hex || null);
+            return hex || null;
         }
         // (Kino) a title as a poster: the picture 2:3, the name on one line, the rating and year under it
         function drawPoster(cv, r, x, y, key) {
@@ -1928,6 +2006,8 @@ mgu.run({
                 cv.circle(fx, ty + 3, 9, C.red);
                 cv.text(clock(model.elapsed), tx, bot - 20, 24, '#ffffff', LITB);
                 cv.text(clock(model.total), tx + tw, bot - 20, 24, '#dddddd', { literal: true, font: 'bold', align: 'right' });
+                const ends = endsAt();
+                if (ends) cv.text(message('Ends at {time}', { time: ends }), tx + tw / 2, bot - 20, 22, '#dddddd', { literal: true, align: 'center' });
             }
         }
         /*
@@ -2068,6 +2148,7 @@ mgu.run({
             }
             if (!overlay() && !pod) {
                 cv.xf(s, 0, 0);
+                if (model.state === 'paused') pauseScreen(cv, SW, SH);   // paused a while: a calm title card, not a frozen frame with buttons
                 if (buffering()) { cv.circle(SW / 2, SH / 2 - 6, 46, '#00000099'); spinner(cv, SW / 2, SH / 2 - 6, 34, 7); }
                 nextPill(cv, SW, SH, tg, (fn) => () => { fn(); wake(); }, false);
                 cv.xf(); ovKeys().filter((k) => k !== 'ov:next').forEach((k) => tg(0, 0, SW, SH, wake, k, 0, k === 'ov:bar' ? turnSeek : undefined));
@@ -2230,7 +2311,9 @@ mgu.run({
                 scrubBubble(cv, fx, y - 8);
                 const tt0 = clock(el) + ' / ' + clock(model.total), tw = cv.textWidth(tt0, 24, LITB), chap = model.chapter();
                 cv.text(tt0, x0, SH - 22, 24, '#ffffff', LITB);
-                if (chap) cv.text(fit(cv, '·  ' + chap, 24, w - tw - 20, LIT), x0 + tw + 14, SH - 22, 24, '#dddddd', LIT);
+                const ends = endsAt(), ew = ends ? cv.textWidth(message('Ends at {time}', { time: ends }), 24, LIT) + 30 : 0;
+                if (chap) cv.text(fit(cv, '·  ' + chap, 24, w - tw - 20 - ew, LIT), x0 + tw + 14, SH - 22, 24, '#dddddd', LIT);
+                if (ends) cv.text(message('Ends at {time}', { time: ends }), x0 + w, SH - 22, 24, '#dddddd', { literal: true, align: 'right' });
             }
             const resumed = live && resumePill(cv, LX + 40, SH - 170, 60, 26, tg, run);
             if (!resumed && model.toast && Date.now() < model.toast.until && live) {

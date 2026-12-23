@@ -135,6 +135,8 @@ jobs:
           python3 kit/tools/build.py kn_kino
           node kit/tools/test_runtime.js
           node kit/tools/test_kino_ui.js
+          node kit/tools/test_kino_extras.js
+          node kit/tools/test_tz.js
 
       - name: Kino on iDrive 8 (kn_kino8, a source package linked by the MGU Store's own linker)
         run: |

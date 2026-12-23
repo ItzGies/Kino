@@ -43,6 +43,15 @@ const THEMES = {
         glow: '#ff6a3d40', stripes: ['#ff6a3d'], oil: '#ff6a3d', bar: '#ff6a3d', sel: '#ff6a3d', selText: '#ffffff', marker: '#ff6a3d',
         ramp: ['#8a3a20', '#ff6a3d', '#ffb39a'], hotRamp: ['#8a3a20', '#ff6a3d', '#ff6a3d', '#ff4020', '#ef2b2d'],
     },
+    // Kino in YouTube mode: the same, with a red accent, so the mode shows at a glance (main.js setTube)
+    kinotube: {
+        name: 'Kino YouTube',
+        bg: '#0b0f17', panelTop: '#161c28', panelBottom: '#0e131d', panelEdge: '#26304a',
+        tab: '#eef1f6', track: '#1c2433', tick: '#4c5666', text: '#eef1f6', dim: '#8f99ad',
+        accent: '#ff3b47', accent2: '#ff8088', ok: '#43d3c0', warn: '#ffc94d', crit: '#ef2b2d', cold: '#7fd1ff',
+        glow: '#ff3b4740', stripes: ['#ff3b47'], oil: '#ff3b47', bar: '#ff3b47', sel: '#ff3b47', selText: '#ffffff', marker: '#ff3b47',
+        ramp: ['#8a2028', '#ff3b47', '#ff9aa0'], hotRamp: ['#8a2028', '#ff3b47', '#ff3b47', '#ff2030', '#ef2b2d'],
+    },
     amber: {
         name: 'Night Amber',
         bg: '#060504', panelTop: '#1a1815', panelBottom: '#0d0c0a', panelEdge: '#2e2a24',

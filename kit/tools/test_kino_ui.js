@@ -12,7 +12,7 @@ async function t(name, fn) {
 }
 
 async function main() {
-    process.env.KINO_STAGE_SETS = JSON.stringify({ recent: ['cabin'] });   // (YouTube search's test runs it)
+    process.env.KINO_STAGE_SETS = JSON.stringify({ recent: ['cabin'], continue_card: false });   // (Continue on start: test_kino_extras.js)   // (YouTube search's test runs it)
     const s = await stage();
     const { d, send, frame, tap, keys, id, MOVIES, SHOWS, sleep, tube, tsend } = s;
     const last = (cmd) => d.got.filter((m) => m.cmd === cmd).slice(-1)[0];
