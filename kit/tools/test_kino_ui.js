@@ -91,7 +91,7 @@ async function main() {
         const rows = card.spec.rows();
         assert.deepStrictEqual(rows.map((r) => r[0]), ['Movies & Series', 'YouTube', 'YouTube account', 'Data this month', 'Version']);
         assert.strictEqual(rows[1][1], 'v0.1.4', 'the YouTube service running, its version');
-        assert.deepStrictEqual(card.spec.actions().map((a) => a.label), ['Sign out of YouTube', 'Diagnostics', 'Settings']);
+        assert.deepStrictEqual(card.spec.actions().map((a) => a.label), ['Sign out of YouTube', 'Stremio', 'Diagnostics', 'Settings']);
         s.disp.closeSheet(); await frame(300);
     });
     await t('Diagnostics: the app\'s line, then each service\'s own lines (asked on opening and on Refresh)', async () => {

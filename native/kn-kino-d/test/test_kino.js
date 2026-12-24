@@ -46,8 +46,26 @@ const metas = {
     movie: [{ id: 'tt0000001', type: 'movie', name: 'Test Movie', releaseInfo: '2024', genres: ['Drama'], imdbRating: '7.1', runtime: '100 min', background: 'https://example.invalid/b1.jpg' }],
     series: [{ id: 'tt0000002', type: 'series', name: 'Test Show', releaseInfo: '2020-', runtime: '22 min', poster: 'https://example.invalid/p2.jpg' }]
 };
+// ---- a fake Stremio account (stremio.js): the link sign-in under /link, the API under /stremio
+const STREMIO = { reads: 0, puts: [], key: 'KEY123', lib: [] };
+function fakeStremio(req, res, body) {
+    const json = (o) => { res.writeHead(200, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(o)); };
+    const u = req.url;
+    if (u === '/link/api/v2/create?type=Create') return json({ result: { code: 'AB12', link: 'https://link.stremio.com?code=AB12', qrcode: '' } });
+    if (u === '/link/api/v2/read?type=Read&code=AB12') return ++STREMIO.reads < 2 ? json({ error: { code: 0, message: 'not approved yet' } }) : json({ result: { authKey: STREMIO.key } });
+    let b = {};
+    try { b = JSON.parse(body || '{}'); } catch (e) { b = {}; }
+    if (b.authKey !== STREMIO.key) return json({ error: { code: 1, message: 'Session does not exist' } });
+    if (u === '/stremio/api/getUser') return json({ result: { email: 'driver@example.com', _id: 'u1' } });
+    if (u === '/stremio/api/datastoreGet') return json({ result: STREMIO.lib });
+    if (u === '/stremio/api/datastorePut') { STREMIO.puts.push(b.changes); return json({ result: { success: true } }); }
+    if (u === '/stremio/api/addonCollectionGet') return json({ result: { addons: [{ transportUrl: 'http://127.0.0.1:' + port + '/a/manifest.json' }, { transportUrl: 'http://127.0.0.1:' + port + '/s/manifest.json' }, { transportUrl: 'https://example.invalid/no' }] } });
+    if (u === '/stremio/api/logout') return json({ result: { success: true } });
+    res.writeHead(404); return res.end();
+}
 const server = http.createServer((req, res) => {
     const u = req.url;
+    if (/^\/(link|stremio)\//.test(u)) { let body = ''; req.on('data', (x) => { body += x; }); req.on('end', () => fakeStremio(req, res, body)); return undefined; }
     const json = (o) => { res.writeHead(200, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(o)); };
     if (u === '/a/manifest.json') return json({ id: 'test.catalog', name: 'Test catalog', version: '1.0.0', types: ['movie', 'series'], idPrefixes: ['tt'], resources: ['catalog', 'meta'],
         catalogs: [{ type: 'movie', id: 'top', name: 'Popular', extra: [{ name: 'search' }, { name: 'skip' }] }, { type: 'series', id: 'top', name: 'Popular', extra: [{ name: 'search' }] },
@@ -187,6 +205,7 @@ async function main() {
             dynStartWaitMs: 160, dynLookMs: 250, sdkGapMs: 0, replayAgainMs: 50 } : undefined,
         fetcher: [PY, '-I', path.join(__dirname, '..', 'kinofetch.py'), '--ffmpeg', FETCH_FF, '--ffprobe', FETCH_FP],
         ytRequest: (m, u, h, b, to) => ytdjs.ytRequest(m, u, h, b, to),
+        stremioApi: 'http://127.0.0.1:' + port + '/stremio', stremioLink: 'http://127.0.0.1:' + port + '/link', addonHttpOk: true,
         log: (m) => { logs.push(m); if (process.env.KINO_LOG) console.log('  | ' + m); }
     });
     // as the service starts it (ytd.js's main: not awaited): on iDrive 8 the start ends only once the app said hello
@@ -339,6 +358,57 @@ async function main() {
         assert.deepStrictEqual(f.items, []);
         assert.deepStrictEqual(f.next.map((e) => e.title), ['S1 E2 \u00b7 Two']);
         delete p[eps[0].id];
+    });
+    await t('Stremio: linked with a code (approved on a phone), the email; Continue watching taken from the account, Kino\'s newer progress sent, the watched field kept', async () => {
+        const iso = (x) => new Date(x).toISOString(), soon = Date.now() + 60000;
+        STREMIO.lib = [
+            { _id: 'tt0000001', name: 'Test Movie', type: 'movie', removed: false, temp: false, _mtime: iso(soon), state: { timeOffset: 30000, duration: 100000, timesWatched: 0, flaggedWatched: 0, video_id: 'tt0000001', watched: null } },
+            { _id: 'tt0000002', name: 'Test Show', type: 'series', removed: false, temp: false, _mtime: iso(soon), state: { timeOffset: 600000, duration: 1320000, timesWatched: 3, video_id: 'tt0000002:1:2', watched: 'tt0000002:1:2:5:eJyrrgUAAXUA+Q==' } },
+            { _id: 'tt0000009', name: 'Other Movie', type: 'movie', removed: true, temp: true, poster: 'https://example.invalid/p9.jpg', _mtime: iso(soon - 5000), state: { timeOffset: 1200000, duration: 6000000, video_id: 'tt0000009' } },
+            { _id: 'tt0000010', name: 'Never Played', type: 'movie', removed: false, _mtime: iso(soon), state: { timeOffset: 0, duration: 0, timesWatched: 0 } }];
+        c.clear();
+        c.send({ cmd: 'stremio' });
+        assert.strictEqual((await c.waitFor((x) => x.ev === 'stremio')).state, 'signed_out');
+        c.send({ cmd: 'stremio_link' });
+        const code = await c.waitFor((x) => x.ev === 'stremio' && x.state === 'code');
+        assert.strictEqual(code.code, 'AB12');
+        assert.ok(/AB12/.test(code.link));
+        const inn = await c.waitFor((x) => x.ev === 'stremio' && x.state === 'signed_in', 15000);
+        assert.strictEqual(inn.email, 'driver@example.com');
+        const synced = await c.waitFor((x) => x.ev === 'stremio' && x.state === 'signed_in' && typeof x.changed === 'number', 15000);
+        assert.strictEqual(synced.changed, 3, 'the movie, the episode, the other movie');
+        const p = d.positions(), e2 = eps[1].id;
+        assert.strictEqual(p[movie.id].ms, 30000);
+        assert.strictEqual(p[e2].ms, 600000);
+        assert.strictEqual(p[e2].done, false);
+        const other = Object.keys(d.kino.keys).find((k) => d.kino.keys[k].sid === 'tt0000009');
+        assert.ok(other && p[other] && p[other].ms === 1200000, 'a title only the account had, with its name: ' + (other && d.kino.keys[other].name));
+        assert.strictEqual(d.kino.keys[other].name, 'Other Movie');
+        assert.ok(!Object.keys(d.kino.keys).some((k) => d.kino.keys[k].sid === 'tt0000010' && p[k]), 'nothing watched: not taken');
+        assert.ok(c.evs.some((x) => x.ev === 'positions' && x.items.some((i) => i.id === movie.id && i.ms === 30000)), 'the app told');
+        assert.ok(fs.readFileSync(path.join(tmp, 'state', 'stremio.json'), 'utf8').indexOf('KEY123') >= 0, 'the key kept');
+        assert.ok(!logs.some((l) => l.indexOf('KEY123') >= 0), 'never in the log');
+        // Kino plays on later: its progress goes up; the episode finished here
+        p[movie.id] = Object.assign({}, p[movie.id], { ms: 50000, at: soon + 60000 });
+        p[e2] = Object.assign({}, p[e2], { ms: 1320000, done: true, at: soon + 60000 });
+        STREMIO.puts.length = 0;
+        c.clear();
+        c.send({ cmd: 'stremio_sync' });
+        await c.waitFor((x) => x.ev === 'stremio' && typeof x.changed === 'number', 15000);
+        const put = [].concat(...STREMIO.puts);
+        const pm = put.find((x) => x._id === 'tt0000001'), ps = put.find((x) => x._id === 'tt0000002');
+        assert.ok(pm && pm.state.timeOffset === 50000 && pm.state.duration === 100000, JSON.stringify(pm));
+        assert.strictEqual(pm._mtime, iso(soon + 60000), 'when it was watched');
+        assert.ok(ps && ps.state.timeOffset === 0 && ps.state.timesWatched === 4 && ps.state.video_id === 'tt0000002:1:2', JSON.stringify(ps));
+        assert.strictEqual(ps.state.watched, 'tt0000002:1:2:5:eJyrrgUAAXUA+Q==', 'the watched field untouched');
+        assert.ok(!put.some((x) => x._id === 'tt0000009'), 'what Kino did not change is not sent');
+        c.send({ cmd: 'diag' });
+        const dg = (await c.waitFor((x) => x.ev === 'diag', 10000)).lines.join('\n');
+        assert.ok(/Stremio: linked \(d\*\*\*@example\.com\), last sync 0 min ago, addons from the account/.test(dg), dg.slice(0, 600));
+        c.send({ cmd: 'stremio_unlink' });
+        assert.strictEqual((await c.waitFor((x) => x.ev === 'stremio' && x.state === 'signed_out')).email, null);
+        assert.ok(fs.readFileSync(path.join(tmp, 'state', 'stremio.json'), 'utf8').indexOf('KEY123') < 0, 'the key gone');
+        [movie.id, e2, other].forEach((k) => { delete p[k]; });
     });
     await t('addons: listed, moved, removed (a catalog addon always stays)', async () => {
         c.send({ cmd: 'addons' });

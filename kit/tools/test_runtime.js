@@ -382,7 +382,7 @@ function rideTubeStrings() {
     ['Settings', 'Done', 'Back', 'Version'].forEach(add);
     return [...out];
 }
-const RT_SOURCES = ['apps/kn_kino/main.js', 'apps/kn_kino/health.js', 'apps/kn_kino/search.js', 'apps/kn_kino/remote.js', 'apps/kn_kino/yt.js', 'apps/kn_kino/news.js', 'apps/kn_kino/app.json', 'kit/runtime/sheet.js']
+const RT_SOURCES = ['apps/kn_kino/main.js', 'apps/kn_kino/health.js', 'apps/kn_kino/search.js', 'apps/kn_kino/remote.js', 'apps/kn_kino/yt.js', 'apps/kn_kino/news.js', 'apps/kn_kino/stremio.js', 'apps/kn_kino/app.json', 'kit/runtime/sheet.js']
     .map((f) => fs.readFileSync(path.join(__dirname, '..', '..', f), 'utf8')).join('\n').replace(/\\(['"])/g, '$1');
 const RU = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'runtime', 'locales', 'ru.json'), 'utf8'));
 const BRAND = /^(RideTube|Kino|720p)$/;   // names, no row

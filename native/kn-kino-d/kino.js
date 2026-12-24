@@ -17,6 +17,8 @@ const fs = require('fs');
 const path = require('path');
 const cp = require('child_process');
 const crypto = require('crypto');
+const { Stremio } = require('./stremio.js');
+const intro = require('./intro.js');   // Kino 0.11: Skip intro, learned from the series' earlier episodes   // Kino 0.11: a Stremio account's Continue watching and addons
 
 const CINEMETA = 'https://v3-cinemeta.strem.io/manifest.json';
 const OPENSUBS = 'https://opensubtitles-v3.strem.io/manifest.json';
@@ -30,7 +32,7 @@ const BAD_RE = /\b(hevc|[xh]\.?265|av1|vp9|10.?bit|hi10p?|hdr(?:10)?\+?|dolby.?v
 const LANG3 = { en: 'eng', fr: 'fre', nl: 'dut', de: 'ger', es: 'spa', it: 'ita', pt: 'por', ru: 'rus', zh: 'chi', ko: 'kor',
     pl: 'pol', ro: 'rum', sv: 'swe', da: 'dan', fi: 'fin', nb: 'nor', cs: 'cze', hu: 'hun', tr: 'tur', el: 'gre', ar: 'ara',
     he: 'heb', ja: 'jpn', uk: 'ukr', bg: 'bul', hr: 'hrv', sk: 'slo', sl: 'slv', th: 'tha', vi: 'vie', id: 'ind' };
-const KINO_CAPS = ['related', 'remote', 'proxy', 'loop', 'subs', 'subs_toggle', 'kino', 'sound_level', 'trailer', 'fresh', 'usage'];   // sound_level: Steady volume, Dialogue boost (0.1.16); trailer, fresh (New episodes), usage (the data meter): 0.1.17
+const KINO_CAPS = ['related', 'remote', 'proxy', 'loop', 'subs', 'subs_toggle', 'kino', 'sound_level', 'trailer', 'fresh', 'usage', 'stremio', 'intro'];   // sound_level: Steady volume, Dialogue boost (0.1.16); trailer, fresh (New episodes), usage (the data meter): 0.1.17
 const FRESH_SERIES = 8;   // New episodes: this many of the series played most recently are looked at
 const YT_RE = /^[A-Za-z0-9_-]{11}$/;
 
@@ -154,7 +156,10 @@ function Kino(d) {
     if (!this.feedDisk || typeof this.feedDisk !== 'object') this.feedDisk = {};
     this.episodes = {};   // series key -> [episode keys], in order (Up next)
     this.saveTimer = null;
+    this.stremio = new Stremio(this, key);   // (does nothing until an account is linked)
 }
+// an addon's address: https ending in manifest.json (tests: a local http one with opts.addonHttpOk)
+Kino.prototype.okAddonUrl = function (u) { return okUrl(u) || (!!this.d.opts.addonHttpOk && /^http:\/\/127\.0\.0\.1:\d+\/\S*manifest\.json$/.test(u)); };
 Kino.prototype.read = function (f, dflt) {
     try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch (e) { return dflt; }
 };
@@ -491,7 +496,7 @@ Kino.prototype.subtitles = async function (e, hl) {
 // the addon list: {ev:'addons', items:[{url, name, id, types, resources}]}; add/remove keep at least one catalog addon
 Kino.prototype.sendAddons = async function () {
     await this.manifests();
-    return this.d.emit({ ev: 'addons', items: this.addons.map((a) => ({ url: a.url.replace(/\/[^/]{20,}\/manifest\.json/, '/\u2026/manifest.json'),
+    return this.d.emit({ ev: 'addons', stremio: !!(this.stremio && this.stremio.authKey && this.stremio.useAddons), items: this.addons.map((a) => ({ url: a.url.replace(/\/[^/]{20,}\/manifest\.json/, '/\u2026/manifest.json'),
         name: a.manifest ? str(a.manifest.name, 60) : '?', id: a.manifest ? str(a.manifest.id, 80) : '', ok: !!a.manifest,
         resources: a.manifest && Array.isArray(a.manifest.resources) ? a.manifest.resources.map((r) => (typeof r === 'string' ? r : r && r.name)).filter(Boolean) : [] })) });
 };
@@ -566,7 +571,16 @@ function install(Daemon, Account, h) {
         this.clockSaid = clk;
         this.emit(Object.assign({ ev: 'hello', service: h.VERSION, caps: KINO_CAPS.concat(this.ram ? ['stream'] : []) }, clk ? { clock: clk } : {}));
         this.kino.manifests().catch(() => undefined);   // warm: the first page needs them
+        const st = this.kino.stremio;
+        if (st.authKey && Date.now() - st.synced > 120000) st.sync('app opened');
         return undefined;
+    };
+    // a play's place saved for good (stop, end, a new play): it goes up to the Stremio account soon
+    const savePos = P.savePos;
+    P.savePos = function (force) {
+        const r = savePos.apply(this, arguments);
+        if (force && this.kino && this.kino.stremio) this.kino.stremio.soon();
+        return r;
     };
     const onLine = P.onLine;
     P.onLine = function (line) {
@@ -583,6 +597,12 @@ function install(Daemon, Account, h) {
         case 'playlist': return k.playlist(id);
         case 'related': return k.related(id);
         case 'trailer': return k.trailer(id);
+        case 'stremio': return k.stremio.send();
+        case 'stremio_link': return k.stremio.link();
+        case 'stremio_cancel': return k.stremio.cancel();
+        case 'stremio_unlink': return k.stremio.unlink();
+        case 'stremio_sync': return k.stremio.sync('asked');
+        case 'stremio_addons': return k.stremio.setAddons(m.on === true);
         case 'fresh': return k.fresh();
         case 'audio_lang': return this.kinoAudioLang(m.lang, m.now === true);
         case 'sound_level': return this.kinoSoundLevel(m.level, m.now === true);
@@ -737,11 +757,60 @@ function install(Daemon, Account, h) {
         this.kinoQualities();
         this.kinoLangs();
         const r = play.call(this, id, rect, fill, at, quality, skip, restore, noUpscale, next, subs);
+        this.kinoIntroSaid = null;
+        if (e.t === 'ep') this.kinoIntroKnown(id);
         if (e.t === 'ep') {   // the episode list too (a play from Library or Continue watching never opened it)
             const go = () => k.prefetchNext(id, height);
             setTimeout(() => (k.episodes[e.series] ? go() : k.episodeItems(e.series).then(go, () => undefined)), 20000);
         }
         return r;
+    };
+    // ---- Skip intro (intro.js): kinofetch.py's fp.bin of an episode played from its start is compared with the
+    // series' earlier episodes (their fingerprints kept in state/kino-intros.json: INTRO_KEEP per series, INTRO_SERIES
+    // series); an intro found is said {ev: intro, id, from, to} (seconds) and kept for the episode
+    const INTRO_KEEP = 3, INTRO_SERIES = 12, FP_MAX = 3600 * intro.BANDS;
+    P.kinoIntros = function () {
+        const k = this.kinoInit();
+        if (!this.introsDb) {
+            const j = k.read(path.join(k.dir, 'kino-intros.json'), null);
+            this.introsDb = j && typeof j === 'object' && j.series && j.eps ? j : { series: {}, eps: {} };
+        }
+        return this.introsDb;
+    };
+    P.kinoIntrosSave = function () {
+        const k = this.kinoInit(), db = this.kinoIntros();
+        const ss = Object.keys(db.series).sort((a, b) => Math.max.apply(null, db.series[b].map((x) => x.t)) - Math.max.apply(null, db.series[a].map((x) => x.t)));
+        ss.slice(INTRO_SERIES).forEach((s) => { delete db.series[s]; });
+        const es = Object.keys(db.eps).sort((a, b) => db.eps[b].t - db.eps[a].t);
+        es.slice(300).forEach((x) => { delete db.eps[x]; });
+        k.write(path.join(k.dir, 'kino-intros.json'), db);
+    };
+    P.kinoIntroKnown = function (id) {
+        const x = this.kinoIntros().eps[id];
+        if (x && !x.none) { this.kinoIntroSaid = id; this.emit({ ev: 'intro', id: id, from: x.from, to: x.to }); }
+    };
+    P.kinoFp = function (id, c, m) {
+        const k = this.kinoInit(), e = k.keys[id];
+        if (!e || e.t !== 'ep' || !e.series || !c || !c.dir) return;
+        const buf = h.readFetchFile(path.join(c.dir, 'fp.bin'), (n) => n > 0 && n <= FP_MAX && n % intro.BANDS === 0);
+        if (!buf) return;
+        const db = this.kinoIntros(), mine = (db.series[e.series] || []).filter((x) => x.ep !== id), secs = buf.length / intro.BANDS / intro.FPS;
+        if (this.kinoIntroSaid !== id && !(db.eps[id] && !db.eps[id].none) && mine.length && secs >= 60) {
+            const r = intro.findAny(buf, mine.map((x) => Buffer.from(x.fp, 'base64')));
+            // (a stretch still running at the end of what is measured: wait for more, or its end would be cut short)
+            if (r && r.to < secs - 3) {
+                db.eps[id] = { from: r.from, to: r.to, t: Date.now() };
+                this.kinoIntroSaid = id;
+                this.log('kino: intro of ' + id + ' at ' + r.from + '-' + r.to + ' s (' + r.len + ' s alike, ' + Math.round(r.ratio * 100) + '%, ' + r.agree + ' of ' + mine.length + ' agree)');
+                this.emit({ ev: 'intro', id: id, from: r.from, to: r.to });
+                this.kinoIntrosSave();
+            }
+        }
+        // this episode's fingerprint kept for the next ones (from 2 minutes measured; the newest INTRO_KEEP)
+        if (secs >= 120) {
+            db.series[e.series] = mine.concat({ ep: id, fp: buf.toString('base64'), t: Date.now() }).slice(-INTRO_KEEP);
+            this.kinoIntrosSave();
+        }
     };
     // the source goes to kinofetch.py on its stdin (first line), never through a file or the log
     const spawnJob = P.spawnJob;
@@ -749,7 +818,9 @@ function install(Daemon, Account, h) {
         if (job[0] !== 'fetch') return spawnJob.call(this, job);
         const s = this.kinoSrc, id = job[job.length - 2];
         const dd = job.indexOf('--');
-        job = job.slice(0, dd).concat(['--src-stdin', '--lang', this.hl || 'en'], this.kinoSound ? ['--sound', this.kinoSound] : [], job.slice(dd));
+        const ke = this.kinoInit().keys[id];
+        job = job.slice(0, dd).concat(['--src-stdin', '--lang', this.hl || 'en'], this.kinoSound ? ['--sound', this.kinoSound] : [],
+            ke && ke.t === 'ep' ? ['--fingerprint'] : [], job.slice(dd));   // (an episode: its first minutes measured for Skip intro)
         const child = spawnJob.call(this, job);
         const c = s && s.id === id ? s.cands[s.i] : null;
         try { child.stdin.write(JSON.stringify(c ? { url: c.url, headers: c.headers, title: s.title, lang: s.lang } : {}) + '\n'); } catch (x) { /* it died: close says */ }

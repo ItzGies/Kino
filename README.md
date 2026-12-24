@@ -3,7 +3,7 @@
 </p>
 
 <p align="center">
-  <img alt="Version" src="https://img.shields.io/badge/Kino-0.10.0-ff6a3d?style=flat-square">
+  <img alt="Version" src="https://img.shields.io/badge/Kino-0.11.0-ff6a3d?style=flat-square">
   <img alt="iDrive 7" src="https://img.shields.io/badge/iDrive_7-works-ff6a3d?style=flat-square">
   <img alt="iDrive 8" src="https://img.shields.io/badge/iDrive_8-in_testing-43d3c0?style=flat-square">
   <a href="https://github.com/robertnisipeanu/mgu-store"><img alt="MGU Store" src="https://img.shields.io/badge/install-MGU_Store-26304a?style=flat-square"></a>
@@ -76,6 +76,11 @@
 - **Movie sound**: *Steady* evens out quiet speech and loud scenes (on by default); *Dialogue* also makes voices clearer.
 - **Trailer** on the featured movie or series, played on the YouTube side.
 - **New episodes**: a series you caught up on tells you when a new episode is out, on start and at the top of Library.
+- **Stremio sync**: link your Stremio account (a code you approve on your phone; Kino never sees your password).
+  Continue watching follows you between the car and Stremio on your TV, phone or computer, and Kino uses your
+  Stremio addons.
+- **Skip intro**: during an episode's intro, a button (or the steering wheel's next) jumps past it. Kino reads an
+  "Intro" chapter when the file has one, or learns the intro by comparing the sound with earlier episodes.
 
 ### YouTube
 
@@ -218,6 +223,9 @@ full settings list.
 - A seek far ahead starts the file again from there: a few seconds of buffering.
 - The 6 minutes ahead go to flash when they don't fit the 256 MB memory budget (high bitrates), as in RideTube.
 - Subtitles are matched by title, not by file hash, so they can be off for some releases.
+- Stremio sync uses the same API as Stremio's own apps, which isn't officially documented: if Stremio changes it, the
+  sync stops and the rest of Kino works on. Episodes you tick as watched in Stremio aren't read yet.
+- Skip intro learns from the second episode you watch from its start; the first one gives it nothing to compare with.
 - The data meter counts what Kino downloads, not the rest of the car's traffic, and goes by the head unit's clock.
 - No downloads for movies and series yet.
 

@@ -27,7 +27,7 @@ const MEDIA_FILES = ['audio.m4a', 'index.bin', 'video.h264'];
 const VIDEO_DIR_MODE = 0o711;
 // thumb.rgba length -> [w, h]: 160x90 in caches from older proxies, 320x180 since 0.1.6
 const THUMB_SIZES = { 57600: [160, 90], 230400: [320, 180] };
-const VERSION = '0.1.17';   // component.json's (test_ytd.js checks): sent with a log report
+const VERSION = '0.1.18';   // component.json's (test_ytd.js checks): sent with a log report
 // the day this build was released (UTC), bumped with VERSION at each release (tools/release.py refuses one in the
 // future). A head unit clock before it is provably wrong: only then does TLS skip the certificate dates (certTime)
 const BUILT = '2026-12-23';
@@ -2720,6 +2720,7 @@ Daemon.prototype.diagLines = async function () {
     out.push('Kino movie service ' + VERSION + ' (built ' + BUILT + ') | Node ' + process.version + ' | up ' + Math.round(process.uptime()) + ' s' +
         ' | head unit: ' + (fs.existsSync('/usr/lib/oap-mainapp21') ? 'iDrive 8' : 'iDrive 7'));
     { const u = this.usageOf().event(); out.push('Data downloaded: ' + usage.human(u.bytes) + ' this month (' + u.month + '), ' + usage.human(u.trip) + ' since the service started'); }
+    if (this.kino && this.kino.stremio) out.push(this.kino.stremio.diag());
     out.push('# Now');
     out.push('State: ' + this.state + (this.paused ? ' (paused)' : '') + (c ? ' | ' + (c.title || c.id) : '') +
         (c ? ' | at ' + clock(this.elapsed) + ' of ' + (this.total ? clock(this.total) : '?') : '') +
@@ -3153,6 +3154,8 @@ Daemon.prototype.fetchVideo = function (id, dir, how, at) {
                 c.trimMs = Number(m.ms) || 0;
             } else if (m.ev === 'bytes') {
                 this.usageAdd(m.n);
+            } else if (m.ev === 'fp') {   // (Kino: Skip intro - the sound's fingerprint grew: kino.js)
+                if (this.kinoFp) this.kinoFp(id, c, m);
             } else if (m.ev === 'net') {
                 this.log('fetch ' + id + ': ' + (m.ok ? 'the link is back after ' + m.tries + ' tries' : 'no link (' + m.msg + '), trying again'));
             } else if (m.ev === 'meta') {
@@ -3888,7 +3891,7 @@ Daemon.prototype.close = async function () {
 // Kino: the Stremio layer and the rolling audio (kino.js)
 require('./kino.js').install(Daemon, Account, { clockBehind: clockBehind, VERSION: VERSION, qualityHeight: qualityHeight, readJson: readJson, mkdirp: mkdirp });
 
-module.exports = { BUILT: BUILT, ramMount: ramMount, nextPageToken: nextPageToken, clockBehind: clockBehind, qualityHeight: qualityHeight, channelTiles: channelTiles, playlistTiles: playlistTiles, playlistTitle: playlistTitle, addToPlaylistItems: addToPlaylistItems, Daemon: Daemon, Audio: Audio, Account: Account, feedItems: feedItems, isPlayable: isPlayable, redactLog: redactLog, VERSION: VERSION, CAPS: CAPS, REPORT_URL: REPORT_URL, feedShelves: feedShelves, ytRequest: ytRequest, uplinkLookup: uplinkLookup, pickFetchUid: pickFetchUid, pickUid: pickUid, fetchRequest: fetchRequest, listCache: listCache, pruneCache: pruneCache, isReady: isReady };
+module.exports = { BUILT: BUILT, ramMount: ramMount, nextPageToken: nextPageToken, clockBehind: clockBehind, qualityHeight: qualityHeight, channelTiles: channelTiles, playlistTiles: playlistTiles, playlistTitle: playlistTitle, addToPlaylistItems: addToPlaylistItems, Daemon: Daemon, Audio: Audio, Account: Account, feedItems: feedItems, isPlayable: isPlayable, redactLog: redactLog, VERSION: VERSION, CAPS: CAPS, REPORT_URL: REPORT_URL, feedShelves: feedShelves, ytRequest: ytRequest, uplinkLookup: uplinkLookup, pickFetchUid: pickFetchUid, pickUid: pickUid, fetchRequest: fetchRequest, listCache: listCache, pruneCache: pruneCache, isReady: isReady, readFetchFile: readFetchFile };
 
 // the head unit's date (YYYY-MM-DD) when its clock is provably wrong (before BUILT), else null. A clock ahead of real
 // time cannot be proven wrong: it gets nothing

@@ -37,8 +37,8 @@ def make_media(t):
     return m
 
 
-def run(t, name, start_ms=0, speed=25.0, server_port=PORT, host='127.0.0.1', scheme='http', lease=None):
-    d = os.path.join(t, 'job-' + str(start_ms) + '-' + str(server_port))
+def run(t, name, start_ms=0, speed=25.0, server_port=PORT, host='127.0.0.1', scheme='http', lease=None, extra=(), tag=''):
+    d = os.path.join(t, 'job-' + str(start_ms) + '-' + str(server_port) + tag)
     os.makedirs(d, exist_ok=True)
     with open(os.path.join(d, 'source.json'), 'w') as f:
         json.dump({'url': f'{scheme}://{host}:{server_port}/{name}', 'title': 'Test movie'}, f)
@@ -46,7 +46,7 @@ def run(t, name, start_ms=0, speed=25.0, server_port=PORT, host='127.0.0.1', sch
     args = [sys.executable, '-I', FETCH, 'fetch', '--cache-dir', t, '--height', '720', '--stream', '40000,15000']
     if start_ms:
         args += ['--start-ms', str(start_ms)]
-    args += ['--lease', lease or os.path.join(t, 'no-lease.json')]
+    args += ['--lease', lease or os.path.join(t, 'no-lease.json')] + list(extra)
     p = subprocess.Popen(args + ['--', 'aaaaaaaaaaa', d], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                          stderr=subprocess.PIPE, env=env, text=True)
     evs, clock = [], {'t0': None, 'head': 0, 'video': 0}
@@ -141,8 +141,19 @@ def main():
                                  '--drop-after', str(20 << 20)])
         time.sleep(0.5)
         try:
+            # 0: Skip intro's fingerprint (an episode from its start): the bands of the first minutes, said as they grow
+            d0, evs0, code0, err0 = run(t, 'movie.mkv', extra=['--fingerprint'], tag='-fp')
+            fps = [e for e in evs0 if e['ev'] == 'fp']
+            ok(code0 == 0 and [e['ev'] for e in evs0][-1] == 'done', f'with the fingerprint: plays to the end (exit {code0}) {err0[-300:]}')
+            ok(len(fps) >= 1 and fps[-1]['n'] >= 1490 and fps[-1]['bands'] == 6, f'fp said as it grew: {[e["n"] for e in fps]}')
+            fpb = open(os.path.join(d0, 'fp.bin'), 'rb').read()
+            ok(len(fpb) == fps[-1]['n'] * 6, f'fp.bin: {len(fpb)} bytes')
+            mid = fpb[6 * 700: 6 * 701]
+            ok(min(mid) == mid[2], f'the 440 Hz tone loudest in the 500 Hz band: {list(mid)}')
+            ok(fps.index(fps[-1]) < [e['ev'] for e in evs0].index('done'), 'before done')
             # 1: from the start
             d, evs, code, err = run(t, 'movie.mkv')
+            ok(not any(e['ev'] == 'fp' for e in evs), 'no fingerprint unless asked (a movie)')
             names = [e['ev'] for e in evs]
             ok(code == 0 and names[-1] == 'done', f'plays to the end (exit {code}, last {names[-1:]}) {err[-300:]}')
             meta = next(e for e in evs if e['ev'] == 'meta')

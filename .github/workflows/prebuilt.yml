@@ -22,6 +22,8 @@ on:
       - native/kn-kino-d/audio8/**
       - native/kn-kino-d/handover.js
       - native/kn-kino-d/usage.js
+      - native/kn-kino-d/stremio.js
+      - native/kn-kino-d/intro.js
       - native/kn-tube-d/**
       - native/ytaud/**
       # the iDrive 8 app (apps/kn_kino8) is made from these
@@ -90,6 +92,7 @@ jobs:
         run: |
           cd native/kn-kino-d
           python3 -I test/test_kinofetch.py
+          node test/test_intro.js
           node test/test_kino.js
           KINO_CAR=8 node test/test_kino.js
           node test/id8/test_sound.js

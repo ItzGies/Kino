@@ -107,7 +107,7 @@ const SEARCH_MS = 8000;                                  // a search with no ans
 const SUGGEST = ['Star Wars', 'Batman', 'Pixar', 'James Bond', 'Friends', 'Top Gear'];   // Kino: titles (the catalogs search names)
 const SLOTS = ['BTN_S1', 'BTN_S2', 'BTN_S3', 'BTN_S4', 'BTN_S5', 'BTN_S6'];
 const TABS = ['home', 'subs', 'wl'];   // (Kino: My series is part of Library)
-const KINO_NAMES = { home: 'Movies', subs: 'Series', wl: 'Library', pl: 'My series', list: 'Episodes', results: 'Results', hist: 'History', health: 'Health check', remote: 'Phone remote', library: 'On this car', addons: 'Addons', channel: 'Channel', fits: 'Short on time?' };
+const KINO_NAMES = { home: 'Movies', subs: 'Series', wl: 'Library', pl: 'My series', list: 'Episodes', results: 'Results', hist: 'History', health: 'Health check', remote: 'Phone remote', library: 'On this car', addons: 'Addons', channel: 'Channel', fits: 'Short on time?', stremio: 'Stremio' };
 // (YouTube mode: the same pages, YouTube's words)
 const TUBE_NAMES = Object.assign({}, KINO_NAMES, { home: 'Home', subs: 'Subscriptions', pl: 'Playlists', list: 'Playlist' });
 let NAMES = KINO_NAMES;   // the mode's (main.js setTube)
@@ -233,7 +233,7 @@ mgu.run({
             c.on('down', () => { mdl.setConnected(false); if (remote && mdl === model) remote.down(); changed(); });
             c.on('msg', (m) => {
                 mdl.onMsg(m);
-                if (m.ev === 'hello') { mdl.loop(repeatOn()); mdl.askFresh(true); }   // Repeat holds per connection on the service: said again on each hello; (Kino) New episodes asked
+                if (m.ev === 'hello') { mdl.loop(repeatOn()); mdl.askFresh(true); if (mdl.can('stremio')) mdl.send({ cmd: 'stremio' }); }   // Repeat holds per connection on the service: said again on each hello; (Kino) New episodes asked
                 if (remote && mdl === model) remote.onMsg(m);
                 if (m.ev === 'error') log.warn(name + ': ' + m.msg);
                 if (m.ev === 'state') log.info(name + ': ' + m.state + (m.id ? ' ' + m.id : ''));
@@ -571,6 +571,40 @@ mgu.run({
             if (!queue.length || queue[0].id !== r.id) queue.unshift(r);
             skipNext(false, false);
         }
+        // Skip intro (Kino 0.11): during an episode's intro, a pill that jumps to its end. The intro: a chapter the file
+        // names so (intro, opening, title sequence...) of 10 s to 3 min within the first 15 min, else what the movie
+        // service found by comparing the sound with earlier episodes (cap intro). Only between its start and 2 s before
+        // its end; only ever pressed, never skipped by itself.
+        const INTRO_RE = /^(intro|opening|op|title sequence|titles|opening (credits|titles|theme)|theme( song)?|g[ée]n[ée]rique( de d[ée]but)?|vorspann|intro song)\b/i;
+        function introNow() {
+            if (!model.can('kino') || !model.id || (model.state !== 'playing' && model.state !== 'paused')) return null;
+            let r = null;
+            const ex = model.extras && model.extras.id === model.id ? model.extras : null;
+            if (ex) {
+                const i = ex.chapters.findIndex((c) => INTRO_RE.test(String(c[1] || '').trim()));
+                const c = i >= 0 ? ex.chapters[i] : null, end = c && ex.chapters[i + 1] ? ex.chapters[i + 1][0] : null;
+                if (c && end && end - c[0] >= 10000 && end - c[0] <= 180000 && c[0] <= 900000) r = { from: c[0], to: end };
+            }
+            if (!r && model.intro && model.intro.id === model.id) r = { from: model.intro.from * 1000, to: model.intro.to * 1000 };
+            return r && model.elapsed >= r.from - 500 && model.elapsed < r.to - 2000 ? r : null;
+        }
+        function skipIntro() {
+            const r = introNow();
+            if (!r) return;
+            log.info('intro: skipped to ' + Math.round(r.to / 1000) + ' s');
+            model.seekTo(r.to);
+        }
+        function introPill(cv, SW, SH, tg, run, raised) {
+            if (!introNow()) return false;
+            const t1 = translate('Skip intro'), f = focusKey === 'ov:intro', w = cv.textWidth(t1, 28, LITB) + 110, h = 68;
+            const x = SW - 60 - w, y = SH - (raised ? 200 : 120);
+            cv.roundRect(x, y, w, h, h / 2, f ? '#ffffff' : '#ffffffe6');
+            const fg = C.bg;
+            tri(cv, x + 36, y + h / 2, 20, fg); tri(cv, x + 52, y + h / 2, 20, fg);
+            cv.text(t1, x + 74, y + 44, 28, fg, LITB);
+            tg(x, y, w, h, run(skipIntro), 'ov:intro', h / 2);
+            return true;
+        }
         // the Next episode pill at the bottom right (above the progress bar while the overlay shows)
         function nextPill(cv, SW, SH, tg, run, raised) {
             const r = creditsNext();
@@ -780,6 +814,7 @@ mgu.run({
         // Next episode button shows (an episode's end), next takes it. Held, it seeks as before (holdStep).
         function kinoWheel(dir) {
             if (dir === 'next' && creditsNext()) { playCreditsNext(); return; }
+            if (dir === 'next' && introNow()) { skipIntro(); wake(); return; }   // (during an intro: next skips it)
             if (live()) { model.skip(dir === 'next' ? 10000 : -10000); wake(); }
         }
         function steer(v) {
@@ -1230,7 +1265,7 @@ mgu.run({
         const PAGES = {};
         // while something plays: back to the player (the bar's Now playing, where the kit runs the screen)
         const PLAYING = ['player', 'Playing', (cv, x, y, c) => { [10, 20, 14].forEach((h, k) => cv.roundRect(x - 15 + k * 11, y + 8 - h, 8, h + 8, 2, c)); }];
-        const railSel = () => (mode === 'results' ? 'search' : mode === 'channel' ? 'subs' : mode === 'list' || mode === 'pl' || mode === 'fits' ? 'wl' : mode === 'signin' ? 'home' : mode);   // the entry lit
+        const railSel = () => (mode === 'results' ? 'search' : mode === 'channel' ? 'subs' : mode === 'list' || mode === 'pl' || mode === 'fits' ? 'wl' : mode === 'stremio' ? 'addons' : mode === 'signin' ? 'home' : mode);   // the entry lit
         // Settings: the kit's settings sheet drawn over the page (where the kit runs the screen), else the HMI's own screen
         // the top bar's Settings: a card (both services, the YouTube account, Now playing) with Diagnostics and Settings
         let menuArmed = 0;
@@ -1254,6 +1289,7 @@ mgu.run({
                         return null;
                     } }
                     : { label: 'Sign in to YouTube', run: () => { setTube(true); show('home'); tubeModel.authStart(true); return 'close'; } }] : [])
+                    .concat(kinoModel.connected && kinoModel.can('stremio') ? [{ label: 'Stremio', run: () => { openStremio(); return 'close'; } }] : [])
                     .concat([{ label: 'Diagnostics', run: () => { openDiag(); return null; } },
                         { label: 'Settings', primary: true, run: () => { ctx.sheet(settingsSheet()); return null; } }]),
             }));
@@ -1555,7 +1591,13 @@ mgu.run({
                     } };
             });
             const add = { id: '::addon-add', title: translate('Add an addon'), sub: translate('Paste its link on the phone page'), glyph: KEYS, act: () => { show('remote'); if (!remote.state.on) remote.toggle(); } };
-            drawPage(cv, [{ title: translate('Addons'), sub: translate('Asked in this order: a press moves one up, a second press removes it'), items: items.concat(model.can('remote') ? [add] : []), chan: true, grid: true }]);
+            const st = model.can('stremio') ? { id: '::stremio', title: 'Stremio', sub: a.stremio ? translate('These come from your Stremio account') : model.stremio && model.stremio.state === 'signed_in' ? translate('Linked: Continue watching syncs') : translate('Link your account: Continue watching and addons'),
+                glyph: (c2, x, y, c) => { c2.roundRect(x - 26, y - 26, 52, 52, 12, c); tri(c2, x + 3, y, 20, C.bg); }, act: openStremio } : null;
+            if (a.stremio) {   // (the account's list: changed in Stremio, not here)
+                drawPage(cv, [{ title: translate('Addons'), sub: translate('From your Stremio account: change them in Stremio'), items: [st].concat(a.items.map((x, i) => Object.assign({}, items[i], { act: () => {} }))), chan: true, grid: true }]);
+                return undefined;
+            }
+            drawPage(cv, [{ title: translate('Addons'), sub: translate('Asked in this order: a press moves one up, a second press removes it'), items: items.concat(model.can('remote') ? [add] : []).concat(st ? [st] : []), chan: true, grid: true }]);
             return undefined;
         };
 
@@ -1843,6 +1885,9 @@ mgu.run({
         PAGES.health = require('./health')({ get model() { return model; }, say, fit, t: whole, message: whole, count, C, focus: () => focusKey, edge: () => (FILL ? RX === 0 : null), get X0() { return X0; }, get TOP() { return TOP; }, H, W, get OFF() { return OFF; }, get OFF2() { return OFF2; } });
         remote = require('./remote')({ get model() { return model; }, send: (o) => model.send(o), changed, lang: getLanguage, say, fit, t: whole, message: whole, C, QR, focus: () => focusKey, get X0() { return X0; }, get TOP() { return TOP; }, H, W, get OFF() { return OFF; }, get OFF2() { return OFF2; } });
         PAGES.remote = remote.draw;
+        const stremioPage = require('./stremio')({ get model() { return kinoModel; }, changed, say, fit, t: whole, message: whole, C, QR, focus: () => focusKey, get X0() { return X0; }, get TOP() { return TOP; }, H, W, get OFF() { return OFF; }, get OFF2() { return OFF2; } });
+        PAGES.stremio = stremioPage.draw;
+        const openStremio = () => { setTube(false); show('stremio'); stremioPage.open(); };
         // a phone action, as a tap: a search shows its results, a video plays (the picture only as the parked rule allows)
         remote.onDo = (a) => { if (a.do === 'search') search(a.q, true); else play(a.id); changed(); };
         // the Search page (search.js): its row of tiles, then the results. A search just run, answered: the results
@@ -2181,9 +2226,9 @@ mgu.run({
          * the page's px (dx, dy). Hidden, the same keys cover the whole screen and only show it again (the
          * controller stays on its key, so a turn or a press wakes it; a tap anywhere too).
          */
-        const OVK = ['ov:back', 'ov:ask', 'ov:notes', 'ov:subs', 'ov:close', 'ov:repeat', 'ov:rw', 'ov:play', 'ov:ff', 'ov:a', 'ov:q', 'ov:zoom', 'ov:next', 'ov:bar'];
+        const OVK = ['ov:back', 'ov:ask', 'ov:notes', 'ov:subs', 'ov:close', 'ov:repeat', 'ov:rw', 'ov:play', 'ov:ff', 'ov:a', 'ov:q', 'ov:zoom', 'ov:next', 'ov:intro', 'ov:bar'];
         const ovKeys = () => {
-            const k = OVK.filter((x) => (x !== 'ov:next' || !!creditsNext()) && (x !== 'ov:repeat' || canRepeat()) && (x !== 'ov:notes' || (canPane('comments') && model.id)) && (x !== 'ov:subs' || (model.can('subs') && model.id)) && (x !== 'ov:ask' || (canPane('ask') && model.id)));
+            const k = OVK.filter((x) => (x !== 'ov:next' || !!creditsNext()) && (x !== 'ov:intro' || (!creditsNext() && !!introNow())) && (x !== 'ov:repeat' || canRepeat()) && (x !== 'ov:notes' || (canPane('comments') && model.id)) && (x !== 'ov:subs' || (model.can('subs') && model.id)) && (x !== 'ov:ask' || (canPane('ask') && model.id)));
             const q = k.indexOf('ov:close');
             return model.can('download') && model.id ? k.slice(0, q).concat('ov:dl', k.slice(q)) : k;
         };
@@ -2273,7 +2318,7 @@ mgu.run({
                 const kx = mid + 300;
                 big('ov:close', kx, 58, false, closeVideo, (c) => xGlyph(cv, kx, cy, 20, c));
             }
-            if (!nextPill(cv, SW, SH + 24, tg, run, false) && queue.length) {
+            if (!nextPill(cv, SW, SH + 24, tg, run, false) && !introPill(cv, SW, SH + 24, tg, run, false) && queue.length) {
                 const up = translate('Up next') + '  ·  ' + String(queue[0].title || queue[0].id), uw = Math.min(700, cv.textWidth(up, 26, LIT) + 50);
                 cv.roundRect(SW - 60 - uw, SH - 96, uw, 64, 16, C.card);
                 cv.text(fit(cv, up, 26, uw - 50, LIT), SW - 60 - uw + 25, SH - 54, 26, '#dddddd', LIT);
@@ -2320,8 +2365,8 @@ mgu.run({
                 cv.xf(s, 0, 0);
                 if (model.state === 'paused') pauseScreen(cv, SW, SH);   // paused a while: a calm title card, not a frozen frame with buttons
                 if (buffering()) { cv.circle(SW / 2, SH / 2 - 6, 46, '#00000099'); spinner(cv, SW / 2, SH / 2 - 6, 34, 7); }
-                nextPill(cv, SW, SH, tg, (fn) => () => { fn(); wake(); }, false);
-                cv.xf(); ovKeys().filter((k) => k !== 'ov:next').forEach((k) => tg(0, 0, SW, SH, wake, k, 0, k === 'ov:bar' ? turnSeek : undefined));
+                if (!nextPill(cv, SW, SH, tg, (fn) => () => { fn(); wake(); }, false)) introPill(cv, SW, SH, tg, (fn) => () => { fn(); wake(); }, false);
+                cv.xf(); ovKeys().filter((k) => k !== 'ov:next' && k !== 'ov:intro').forEach((k) => tg(0, 0, SW, SH, wake, k, 0, k === 'ov:bar' ? turnSeek : undefined));
                 picArea.ctls = [];                         // (hidden: those keys only wake it, no control under a tap)
                 return;
             }
@@ -2510,7 +2555,7 @@ mgu.run({
                 cv.text(t, hx + tw / 2, hy + 44, 34, '#ffffff', { literal: true, font: 'bold', align: 'center' });
             }
             if (pane) drawPane(cv, SW, FW - SW, SH, tg, run, s);
-            if (live && !ask) nextPill(cv, SW - (pane ? 0 : 0), SH, tg, run, true);
+            if (live && !ask && !nextPill(cv, SW - (pane ? 0 : 0), SH, tg, run, true)) introPill(cv, SW, SH, tg, run, true);
             if (live && menuOpen() && qMenuAt) (menuKind === 'a' ? audioMenu : qualityMenu)(cv, qMenuAt[0], qMenuAt[1], SH, tg, run);
             else if (!live) qMenuUntil = 0;
             if (barT) barT();

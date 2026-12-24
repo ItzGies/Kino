@@ -37,11 +37,11 @@ done
   --enable-demuxer=matroska,mov,mpegts,avi,aac,ac3,eac3,dts,mp3,wav,flac,ogg \
   --enable-muxer=mpegts,adts,null \
   --enable-decoder=h264,aac,aac_latm,ac3,eac3,dca,truehd,mlp,mp2,mp3,opus,flac,vorbis,pcm_u8,pcm_s16le,pcm_s16be,pcm_s24le,pcm_s32le,pcm_f32le,pcm_f64le,pcm_bluray,pcm_dvd \
-  --enable-encoder=aac \
+  --enable-encoder=aac,pcm_s16le \
   --enable-parser=h264,aac,aac_latm,ac3,dca,mlp,mpegaudio,opus,flac,vorbis \
   --enable-bsf=h264_mp4toannexb,aac_adtstoasc,extract_extradata \
   --enable-indev=lavfi \
-  --enable-filter=anullsrc,aresample,aformat,anull,abuffer,abuffersink,buffer,buffersink,null,format,atrim,trim,asetnsamples,acompressor,alimiter,equalizer,highpass
+  --enable-filter=anullsrc,aresample,aformat,anull,abuffer,abuffersink,buffer,buffersink,null,format,atrim,trim,asetnsamples,acompressor,alimiter,equalizer,highpass,asplit,bandpass,astats,ametadata,amerge,asetpts
 make -j"$jobs"
 strip ffmpeg ffprobe
 readelf -l ffmpeg | grep -q "interpreter: $LOADER]" || { echo "build-ffmpeg.sh: wrong program interpreter" >&2; exit 1; }

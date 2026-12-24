@@ -1,7 +1,7 @@
 {
   "id": "kn-ffmpeg",
   "kind": "tool",
-  "version": "6.1.3",
+  "version": "6.1.4",
   "license": "LGPL-2.1-or-later",
   "title": "FFmpeg for Kino",
   "description": "A minimal FFmpeg 6.1.2 built for the MGU (LGPL parts only, OpenSSL linked in, ~10 MB each): Kino's fetcher reads the http(s) file with it, copies the H.264 picture out of the MKV or MP4 and turns the sound into AAC for the car's player (with Kino's Steady volume and Dialogue boost filters when asked). Its version is Kino's package's: FFmpeg 6.1.2 inside. Nothing runs on its own.",

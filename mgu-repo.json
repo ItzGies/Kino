@@ -10,7 +10,7 @@
       ],
       "uninstallable": true,
       "requires": {
-        "kn-kino-d": "0.1.17",
+        "kn-kino-d": "0.1.18",
         "kn-tube-d": "0.1.4",
         "mgu-render": "0.6.11",
         "mgu-inputgate": "1.0.0"
@@ -39,7 +39,7 @@
       ],
       "uninstallable": true,
       "requires": {
-        "kn-kino-d": "0.1.17",
+        "kn-kino-d": "0.1.18",
         "kn-tube-d": "0.1.4",
         "mgu-render": "0.6.11",
         "mgu-deploy": "0.7.16"

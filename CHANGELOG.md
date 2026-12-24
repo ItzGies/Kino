@@ -362,3 +362,22 @@ First version, forked from RideTube (app 0.7.4, jap-ridetube-d 0.5.15; its histo
   reads; `{"ev":"bytes","n"}`), each service keeps the month's total in state/usage.json (usage.js, one file for
   both, CI compares) and answers `usage`; the Settings card shows "Data this month" (in place of Now playing) and
   Diagnostics a line per service.
+
+## Kino 0.11.0, kn-kino-d 0.1.18, kn-ffmpeg 6.1.4: Stremio sync, Skip intro
+
+- Stremio: link a Stremio account with its own "link a device" sign-in (a code and a QR code of link.stremio.com,
+  approved on a phone; Kino never sees a password). The movie service (stremio.js) keeps the key in
+  state/stremio.json and syncs when the app opens, every 10 minutes and 15 s after a play stops: the account's library
+  (datastoreGet) is merged into positions.json - newer progress wins either way, items not watched in 180 days left
+  out - and Kino's newer progress is sent back (datastorePut) on the account's own item, with _mtime = when it was
+  watched; the watched-episodes field is never touched. The account's addons replace Kino's list (on by default; a
+  button switches back). Commands stremio, stremio_link, stremio_cancel, stremio_unlink, stremio_sync,
+  stremio_addons; event stremio; cap stremio. App: a Stremio page from the Settings card and the Addons page.
+- Skip intro: a pill during an episode's intro that jumps to its end (and the steering wheel's next). From a chapter
+  the file names so (intro, opening, title sequence...), else learned: kinofetch.py --fingerprint (episodes played from
+  their start) measures 6 frequency bands every 0.1 s of the first 6 minutes in a branch of the same FFmpeg (nothing
+  more downloaded; fp.bin, {"ev":"fp"}), intro.js finds the longest stretch that sounds alike in an earlier episode
+  of the series (from 25 s, never silence, edges where it is alike frame by frame), kept in state/kino-intros.json;
+  event intro, cap intro. Only ever pressed, never skipped by itself.
+- kn-ffmpeg 6.1.4: the filters for that (asplit, bandpass, astats, ametadata, amerge, asetpts) and the pcm_s16le
+  encoder for its null output. An older kn-ffmpeg just measures nothing.

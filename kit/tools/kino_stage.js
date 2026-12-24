@@ -84,12 +84,22 @@ async function stage() {
                 if (m.cmd === 'thumb') { if (!pics[m.id]) pics[m.id] = picture(n++); send({ ev: 'thumb', id: m.id, w: 320, h: 180, rgba: pics[m.id] }); }
                 if (m.cmd === 'auth_status') send({ ev: 'auth', state: 'signed_in' });
                 if (m.cmd === 'diag') send({ ev: 'diag', version: '0.1.15', ready: true, lines: ['Kino movie service 0.1.15 (built 2026-12-23) | Node v8.16.2 | up 120 s | head unit: iDrive 7', '# Now', 'State: idle', '# Sound', 'Connection to the car: none', '# Hand-over (YouTube service)', 'YouTube service: running, not playing', '# Log (the last lines, UTC)', '12:00:00 listening on /run/kn-kino-d/ctl.sock'] });
-                if (m.cmd === 'hello') send({ ev: 'hello', service: '0.1.4', caps: ['kino', 'related', 'remote', 'subs', 'subs_toggle', 'loop', 'sound_level', 'trailer', 'fresh', 'usage'] });
+                if (m.cmd === 'hello') send({ ev: 'hello', service: '0.1.4', caps: ['kino', 'related', 'remote', 'subs', 'subs_toggle', 'loop', 'sound_level', 'trailer', 'fresh', 'usage', 'stremio', 'intro'] });
                 if (m.cmd === 'trailer') send({ ev: 'trailer', id: m.id, yt: /^m/.test(m.id) ? 'TrailerLong' : null });
                 // (New episodes: KINO_STAGE_FRESH=1; each series' next episode always)
                 if (m.cmd === 'fresh') send({ ev: 'fresh', items: process.env.KINO_STAGE_FRESH ? [{ id: id('f1ep'), title: 'S2 E1 \u00b7 Back to School', channel: SHOWS[0][0], duration_s: 1320, meta: ['2026-12-20'] }] : [],
                     next: [{ id: id('f1ep'), title: 'S2 E1 \u00b7 Back to School', channel: SHOWS[0][0], duration_s: 1320, meta: ['2026-12-20'] }, { id: id('o3ep'), title: 'S1 E3 \u00b7 Launch', channel: SHOWS[2][0], duration_s: 2700, meta: ['2022-05-02'] }] });
                 if (m.cmd === 'usage') send({ ev: 'usage', month: '2026-12', bytes: 3100000000, trip: 420000000, last: null });
+                // (a Stremio account: linked a second after the code is shown)
+                if (/^stremio/.test(m.cmd)) {
+                    const sm = d.stremio = d.stremio || { state: 'signed_out', addons: true };
+                    const say = (x) => send(Object.assign({ ev: 'stremio', state: sm.state, email: sm.state === 'signed_in' ? 'driver@example.com' : null, code: sm.state === 'code' ? 'AB12' : null,
+                        link: sm.state === 'code' ? 'https://link.stremio.com?code=AB12' : null, synced: sm.state === 'signed_in' ? Date.now() - 120000 : null, addons: sm.addons, syncing: false, error: null }, x || {}));
+                    if (m.cmd === 'stremio_link') { sm.state = 'code'; say(); setTimeout(() => { sm.state = 'signed_in'; say({ changed: 2 }); }, 3000); }
+                    else if (m.cmd === 'stremio_unlink' || m.cmd === 'stremio_cancel') { sm.state = 'signed_out'; say(); }
+                    else if (m.cmd === 'stremio_addons') { sm.addons = m.on === true; say(); }
+                    else say(m.cmd === 'stremio_sync' ? { changed: 0 } : {});
+                }
                 // (KINO_STAGE_FEED_MS: the catalogs answer this late - the pages on their way, for the previews)
                 if (m.cmd === 'feed' && process.env.KINO_STAGE_FEED_MS && !m.late) { const late = Object.assign({}, m, { late: true }); setTimeout(() => c.emit('data', JSON.stringify(late) + '\n'), Number(process.env.KINO_STAGE_FEED_MS)); continue; }
                 if (m.cmd === 'feed' && m.which === 'home') send({ ev: 'feed', which: 'home', items: MOVIES.map(movie), shelves: [{ title: 'Popular movies', items: MOVIES.map(movie) }, { title: 'Featured movies', items: MOVIES.slice().reverse().map(movie) }] });

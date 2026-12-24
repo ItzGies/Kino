@@ -89,6 +89,60 @@ async function main() {
         s.disp.closeSheet(); await f2();
     });
 
+    await t('Stremio (Settings card): the page links with a code (and a QR code), then shows the account; Library asked again', async () => {
+        tap('rail:settings'); await f2();
+        const card = s.disp.sheet, acts = card.spec.actions(), i = acts.findIndex((a) => a.label === 'Stremio');
+        assert.ok(i >= 0, 'Stremio on the card: ' + acts.map((a) => a.label));
+        card.focus = i;
+        if (card.press() === 'close') s.disp.closeSheet();
+        await f2(); await f2();
+        assert.ok(texts().indexOf('Link your Stremio account') >= 0, 'not linked yet: ' + texts().slice(0, 12).join(' | '));
+        assert.ok(keys().indexOf('stremio:link') >= 0, 'Link Stremio');
+        d.got.length = 0;
+        tap('stremio:link'); await f2();
+        assert.ok(d.got.some((m) => m.cmd === 'stremio_link'), 'asked');
+        assert.ok(texts().indexOf('AB12') >= 0, 'the code shown: ' + texts().slice(0, 16).join(' | '));
+        assert.ok(keys().indexOf('stremio:cancel') >= 0, 'Cancel');
+        d.got.length = 0;
+        await sleep(2500); await f2();
+        assert.ok(texts().indexOf('Linked to driver@example.com') >= 0, 'linked: ' + texts().slice(0, 16).join(' | '));
+        assert.ok(d.got.some((m) => m.cmd === 'feed' && m.which === 'wl'), 'Library asked again (Continue watching came from the account)');
+        assert.ok(['stremio:sync', 'stremio:addons', 'stremio:unlink'].every((k) => keys().indexOf(k) >= 0), 'Sync now, the addons choice, Unlink: ' + keys().filter((k) => /stremio/.test(k)));
+        tap('stremio:unlink'); await f2();
+        assert.ok(texts().indexOf('Press again to unlink') >= 0, 'asks twice');
+        tap('stremio:unlink'); await f2(); await f2();
+        assert.ok(texts().indexOf('Link your Stremio account') >= 0, 'unlinked');
+        tap('rail:addons'); await f2(); await f2();
+        assert.ok(keys().some((k) => /::stremio$/.test(k)), 'a Stremio tile on Addons: ' + keys().slice(0, 14));
+    });
+
+    await t('Skip intro: during the intro the service found, a pill that jumps to its end; a file\'s Opening chapter works too', async () => {
+        const ep = id('e2ep');
+        s.send({ ev: 'state', state: 'playing', id: ep, title: 'Family Matters Again S1 E2' });
+        s.send({ ev: 'time', elapsed: 30000, total: 1320000 });
+        tap('rail:home'); await f2();
+        if (keys().indexOf('rail:player') >= 0) tap('rail:player');
+        await f2();
+        assert.ok(keys().indexOf('ov:intro') < 0, 'no intro known: no pill');
+        s.send({ ev: 'intro', id: ep, from: 20, to: 75 });
+        await f2();
+        assert.ok(keys().indexOf('ov:intro') >= 0, 'the pill: ' + keys().filter((k) => /^ov:/.test(k)).join(' '));
+        assert.ok(texts().indexOf('Skip intro') >= 0, 'its words');
+        d.got.length = 0;
+        tap('ov:intro'); await f2();
+        const sk = d.got.find((m) => m.cmd === 'seek');
+        assert.ok(sk && Math.abs(sk.ms - 75000) < 2, 'to the intro\'s end: ' + JSON.stringify(d.got));
+        s.send({ ev: 'time', elapsed: 74000, total: 1320000 }); await f2();
+        assert.ok(keys().indexOf('ov:intro') < 0, 'gone in the last 2 s of it');
+        // a file's chapters: Opening 60-110 s
+        s.send({ ev: 'extras', id: ep, chapters: [[0, 'Recap'], [60000, 'Opening'], [110000, 'Episode']], segments: [] });
+        s.send({ ev: 'time', elapsed: 80000, total: 1320000 }); await f2();
+        d.got.length = 0;
+        tap('ov:intro'); await f2();
+        assert.ok(d.got.some((m) => m.cmd === 'seek' && Math.abs(m.ms - 110000) < 2), 'to the next chapter: ' + JSON.stringify(d.got));
+        s.send({ ev: 'state', state: 'idle' }); await f2();
+    });
+
     console.log(results.join('\n'));
     const failed = results.filter((r) => r.startsWith('FAIL')).length;
     console.log(failed ? failed + ' failed' : 'all passed');

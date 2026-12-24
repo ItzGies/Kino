@@ -1012,7 +1012,71 @@ def sound_af(ffmpeg, sound):
     return af if af and have_filters(ffmpeg) else None
 
 
-def ffmpeg_cmd(ffmpeg, url, headers, start_ms, vidx, aidx, audio, bridge=None, sound=None):
+# ---------------------------------------------------------------- Skip intro: the sound's fingerprint (Kino 0.11)
+# A play from the start also measures the loudness of FP_BANDS frequency bands every 0.1 s of its first FP_SECS (a
+# branch of the same FFmpeg: nothing more is downloaded): FFmpeg's astats per band, printed by ametadata to
+# fp<band>.txt; a thread turns them into fp.bin (one byte per band and frame: -dB, 0..120) every FP_EVERY s and says
+# {ev: fp, n: frames}. The daemon compares it with earlier episodes of the series (intro.js).
+FP_SECS = 360
+FP_RATE = 8000
+FP_FRAME = 800          # samples: 0.1 s
+FP_BANDS = (125, 250, 500, 1000, 2000, 3200)
+FP_EVERY = 5
+FP_FILTERS = ('asplit', 'bandpass', 'astats', 'ametadata', 'amerge', 'asetpts')   # (kn-ffmpeg 6.1.4; an older one: no fingerprint, the play goes on)
+
+
+def fp_graph(aidx, d):
+    labels = ''.join(f'[f{i}]' for i in range(len(FP_BANDS)))
+    g = [f'[0:{aidx}]asetpts=PTS-STARTPTS,atrim=end={FP_SECS},aresample={FP_RATE},aformat=sample_fmts=fltp:channel_layouts=mono,asplit={len(FP_BANDS)}{labels}']
+    for i, f in enumerate(FP_BANDS):
+        w = 0.5 if f * 1.5 > FP_RATE / 2 else 1
+        g.append(f'[f{i}]bandpass=f={f}:width_type=o:width={w},asetnsamples=n={FP_FRAME}:p=0,'
+                 f'astats=metadata=1:reset=1:measure_perchannel=none:measure_overall=RMS_level,'
+                 f'ametadata=mode=print:key=lavfi.astats.Overall.RMS_level:file={os.path.join(d, "fp%d.txt" % i)}[o{i}]')
+    g.append(''.join(f'[o{i}]' for i in range(len(FP_BANDS))) + f'amerge=inputs={len(FP_BANDS)}[fp]')   # (FFmpeg 6.1 needs an output: a null one)
+    return ';'.join(g)
+
+
+def fp_read(d):
+    """the frames measured so far: a list of FP_BANDS-tuples of -dB (0..120), as many as every band has"""
+    cols = []
+    for i in range(len(FP_BANDS)):
+        vals = []
+        try:
+            with open(os.path.join(d, 'fp%d.txt' % i)) as f:
+                for line in f:
+                    if line.startswith('lavfi.astats.Overall.RMS_level='):
+                        v = line.split('=', 1)[1].strip()
+                        try:
+                            x = float(v)
+                        except ValueError:
+                            x = -120.0
+                        vals.append(max(0, min(120, int(round(-x))) if x == x and x != float('-inf') else 120))
+        except OSError:
+            pass
+        cols.append(vals)
+    n = min(len(c) for c in cols) if cols else 0
+    return [tuple(c[k] for c in cols) for k in range(n)]
+
+
+def fp_watch(d, stop):
+    """fp.bin and {ev: fp} as the measures grow; once more at the end"""
+    said = 0
+    while True:
+        end = stop.wait(FP_EVERY)
+        rows = fp_read(d)
+        if len(rows) > said and (len(rows) - said >= 300 or end or len(rows) >= FP_SECS * 10):
+            tmp = os.path.join(d, 'fp.bin.tmp')
+            with open(tmp, 'wb') as f:
+                f.write(bytes(v for r in rows for v in r))
+            os.replace(tmp, os.path.join(d, 'fp.bin'))
+            said = len(rows)
+            emit(ev='fp', n=said, bands=len(FP_BANDS))
+        if end or said >= FP_SECS * 10:
+            return
+
+
+def ffmpeg_cmd(ffmpeg, url, headers, start_ms, vidx, aidx, audio, bridge=None, sound=None, fp_dir=None):
     c = [ffmpeg, '-nostdin', '-hide_banner', '-loglevel', 'error', '-user_agent', UA,
          '-reconnect', '1', '-reconnect_streamed', '1', '-reconnect_on_network_error', '1', '-reconnect_delay_max', '15',
          '-rw_timeout', '30000000'] + PROBE_OPTS + tls_opts() + via(bridge) + ff_headers(headers)
@@ -1024,8 +1088,14 @@ def ffmpeg_cmd(ffmpeg, url, headers, start_ms, vidx, aidx, audio, bridge=None, s
         af = sound_af(ffmpeg, sound)
         if af:
             c += ['-af', af]
+    if fp_dir and start_ms <= 0 and have_filters(ffmpeg, FP_FILTERS):
+        fp = ['-filter_complex', fp_graph(aidx, fp_dir)]
+    else:
+        fp = None
     c += ['-max_muxing_queue_size', '4096', '-avoid_negative_ts', 'disabled', '-f', 'mpegts',
           '-mpegts_copyts', '1', '-muxdelay', '0', '-muxpreload', '0', 'pipe:1']
+    if fp:   # (its own output: measured, then dropped)
+        c = c[:1] + fp + c[1:] + ['-map', '[fp]', '-c:a', 'pcm_s16le', '-f', 'null', '-']
     return c
 
 
@@ -1203,10 +1273,16 @@ def fetch(a):
         maybe_roll()
 
     tries, at_ms = 0, a.start_ms
+    fp_stop = threading.Event()
+    fp_on = bool(getattr(a, 'fingerprint', False)) and a.start_ms <= 0 and have_filters(a.ffmpeg, FP_FILTERS)
+    fp_thread = threading.Thread(target=fp_watch, args=(d, fp_stop), daemon=True) if fp_on else None
+    if fp_thread:
+        fp_thread.start()
     try:
         while True:
             demux = TSDemux(on_video, on_audio)
-            cmd = ffmpeg_cmd(a.ffmpeg, url, headers, at_ms, v['index'], au['index'], roll is not None, bridge, getattr(a, 'sound', None))
+            cmd = ffmpeg_cmd(a.ffmpeg, url, headers, at_ms, v['index'], au['index'], roll is not None, bridge, getattr(a, 'sound', None),
+                             d if fp_on and at_ms <= 0 else None)   # (the fingerprint: the first run from the start only)
             p = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
             errs = []
             threading.Thread(target=lambda: errs.extend(redact(p.stderr.read().decode('utf8', 'replace').splitlines(), url)[-5:]),
@@ -1264,6 +1340,9 @@ def fetch(a):
             maybe_roll(final=True)
         except OSError as e:
             fail(f'audio: {e}')
+    if fp_thread:   # (the last measures written and said before done)
+        fp_stop.set()
+        fp_thread.join(10)
     net_flush()
     emit(ev='done')
     return 0
@@ -1305,6 +1384,7 @@ def main(argv=None):
     ap.add_argument('--ffprobe', default=os.environ.get('KINO_FFPROBE', FFPROBE))
     ap.add_argument('--lang')
     ap.add_argument('--sound', choices=['', 'off', 'steady', 'dialogue'], default='')   # Kino's Sound setting (SOUND_AF)
+    ap.add_argument('--fingerprint', action='store_true')   # Skip intro: measure the first FP_SECS (an episode played from its start)
     ap.add_argument('--src-stdin', action='store_true', help='fetch: the source JSON is the first line of stdin')
     # ytfetch.py's, which the daemon may pass: taken, unused
     for o in ('--height', '--info', '--pyz', '--subs', '--lease', '--node', '--uid'):

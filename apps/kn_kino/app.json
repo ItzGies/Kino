@@ -7,7 +7,7 @@
     "loggingId": "KNB8",
     "description": "Movies and series in the car, for iDrive 8, from Stremio addons (Cinemeta's catalogs built in; add stream addons from the phone page): the sound through the car's media player, the picture only while parked (a podcast view while driving). Touch only. Needs the kn-kino-d tool and the GPU renderer (mgu-render). In development."
   },
-  "version": "0.10.0",
+  "version": "0.11.0",
   "license": "GPL-3.0-or-later",
   "vendor": "custom",
   "loggingId": "OAK7",
