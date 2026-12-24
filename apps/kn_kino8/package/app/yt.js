@@ -132,6 +132,8 @@ class Model {
         this.trailers = {};          // (Kino, cap trailer) a title's key -> its trailer's YouTube id, null (none), undefined (asked)
         this.fresh = null;           // (Kino, cap fresh) New episodes: episodes of series you had caught up on, out since; null: not asked
         this.usage = null;           // (cap usage) the data the service downloaded: {month, bytes, trip, last}
+        this.intro = null;           // (Kino, cap intro) the playing episode's intro the service found: {id, from, to} (seconds)
+        this.stremio = null;         // (Kino, cap stremio) the linked Stremio account: {state, email, code, link, synced, addons, syncing, error}
         this.results = [];           // [{id,title,channel,duration_s}]
         this.thumbs = {};            // id -> { w, h, buf } (RGBA, 160x90 or 320x180), for ids some list shows
         this.posters = {};           // (Kino) id -> { w: 200, h: 300, buf }: a title's poster (thumb kind poster)
@@ -289,7 +291,7 @@ class Model {
                 this._prune();
             }
         } else if (m.ev === 'addons') {   // Kino: the Stremio addons
-            this.addons = { items: (Array.isArray(m.items) ? m.items : []).filter((x) => x && typeof x.name === 'string').slice(0, 30)
+            this.addons = { stremio: m.stremio === true, items: (Array.isArray(m.items) ? m.items : []).filter((x) => x && typeof x.name === 'string').slice(0, 30)
                 .map((x) => ({ name: String(x.name).slice(0, 60), ok: x.ok === true, resources: (Array.isArray(x.resources) ? x.resources : []).filter((r) => typeof r === 'string').slice(0, 6) })) };
             this._changed();
         } else if (m.ev === 'playlists') {
@@ -332,6 +334,14 @@ class Model {
             this.fresh = valid(m.items, 20);
             this.nextEps = valid(m.next, 20);                                         // (each series' next episode: "I have 20 minutes")
             this._prune();
+        } else if (m.ev === 'intro') {                                              // (Kino: Skip intro)
+            if (typeof m.id === 'string' && m.to > m.from && m.from >= 0) this.intro = { id: m.id, from: Number(m.from), to: Number(m.to) };
+        } else if (m.ev === 'stremio') {                                            // (Kino: the Stremio page)
+            const s = (x, n) => (typeof x === 'string' ? x.slice(0, n) : null);
+            this.stremio = { state: ['signed_in', 'code', 'signed_out'].indexOf(m.state) >= 0 ? m.state : 'signed_out', email: s(m.email, 120), code: s(m.code, 12),
+                link: typeof m.link === 'string' && /^https?:\/\/\S+$/.test(m.link) ? m.link.slice(0, 300) : null, synced: Number(m.synced) || 0, addons: m.addons !== false,
+                syncing: m.syncing === true, error: s(m.error, 200), t: Date.now() };
+            if (m.changed > 0) { this.feed('wl'); this.feed('hist'); this.loadPlaylists(); this.askFresh(true); }   // (Continue watching came from the account)
         } else if (m.ev === 'usage') {                                              // (the Settings card: data this month)
             this.usage = { month: String(m.month || ''), bytes: Math.max(0, Number(m.bytes) || 0), trip: Math.max(0, Number(m.trip) || 0), t: Date.now() };
         } else if (m.ev === 'diag') {                                               // (Settings > Diagnostics)

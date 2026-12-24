@@ -16,6 +16,7 @@ const NOTES = {      // Kino 0.1: the first series (RideTube's notes were about 
     '0.10': ['Trailer: on a featured movie or series, played on the YouTube side', 'New episodes: a series you caught up on says when a new one is out',
         'Short on time? Library shows what fits in 15 minutes to an hour', 'YouTube: send a link from your phone with Phone at the top',
         'Settings shows the data Kino used this month'],
+    '0.11': ['Stremio: link your account (Settings): Continue watching follows you, and your addons', 'Skip intro: a button during an episode\'s intro, learned from the episodes before'],
 };
 const TITLE = 'What\'s new in Kino {version}';
 
