@@ -46,7 +46,7 @@ module.exports = function stremioPage(o) {
                 line(X0, s.email ? o.message('Linked to {email}', { email: s.email }) : t('Linked to your Stremio account'), 30, C.text, true);
                 line(X0, s.syncing ? t('Syncing...') : s.synced ? o.message('Last sync: {minutes} min ago', { minutes: Math.max(0, Math.round((Date.now() - s.synced) / 60000)) }) : t('Not synced yet'), 24, C.dim);
                 line(X0, t('Continue watching follows you between Kino and Stremio on your TV, phone or computer. Kino syncs when it opens, every 10 minutes and after a film or episode.'), 22, C.dim);
-                line(X0, s.addons ? t('Addons: Kino uses the addons of your Stremio account') : t('Addons: Kino keeps its own list'), 24, C.text);
+                line(X0, s.addons ? t('Addons: your own, and those of your Stremio account') : t('Addons: Kino keeps its own list'), 24, C.text);
                 if (s.error) line(X0, s.error, 22, '#ffb3b3');
                 buttons.push([t('Sync now'), () => send('stremio_sync'), 'stremio:sync', null, true]);
                 buttons.push([s.addons ? t('Use Kino\'s own addons') : t('Use my Stremio addons'), () => send('stremio_addons', { on: !s.addons }), 'stremio:addons']);

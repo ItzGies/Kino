@@ -337,7 +337,7 @@
   "Last sync: {minutes} min ago": "마지막 동기화: {minutes}분 전",
   "Not synced yet": "아직 동기화 안 됨",
   "Continue watching follows you between Kino and Stremio on your TV, phone or computer. Kino syncs when it opens, every 10 minutes and after a film or episode.": "이어 보기가 TV, 휴대폰, 컴퓨터의 Stremio와 Kino 사이에서 이어집니다. Kino는 열 때, 10분마다, 영화나 에피소드가 끝난 뒤 동기화합니다.",
-  "Addons: Kino uses the addons of your Stremio account": "애드온: Kino는 Stremio 계정의 애드온을 사용합니다",
+  "Addons: your own, and those of your Stremio account": "애드온: 직접 추가한 것과 Stremio 계정의 것",
   "Addons: Kino keeps its own list": "애드온: Kino 자체 목록을 사용합니다",
   "Sync now": "지금 동기화",
   "Use Kino's own addons": "Kino 자체 애드온 사용",
