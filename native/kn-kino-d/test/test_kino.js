@@ -107,6 +107,7 @@ const server = http.createServer((req, res) => {
 function mp4Ms(file) {
     const b = Buffer.alloc(65536), fd = fs.openSync(file, 'r');   // (the start only: the live test's file says it is 690 MB)
     fs.readSync(fd, b, 0, b.length, 0); fs.closeSync(fd);
+    if (b.toString('latin1', 0, 4) === 'RIFF') return Math.round(b.readUInt32LE(40) * 1000 / b.readUInt32LE(28));
     const i = b.indexOf('mvhd');
     return Math.round(b.readUInt32BE(i + 20) * 1000 / b.readUInt32BE(i + 16));
 }
@@ -131,6 +132,7 @@ const someip7 = {
             if (m === 'disconnect') { conns = conns.filter((c) => c.mainConnectionID !== a.mainConnectionID); P.playing = false; return { amError: 'E_OK' }; }
             if (m === 'playFile') {
                 P.file = a.path; P.dur = mp4Ms(a.path); P.pos = 0; P.playing = true;
+                if (P.refuse && P.refuse.test(a.path)) { P.playing = false; setImmediate(() => subs.playbackErrorEvent({ error: 'ITEM_CORRUPTED' })); }
                 P.files.push({ name: path.basename(a.path), dur: P.dur });
                 emitState('PLAYER_STATE_PLAY');
                 return { EntError: 'OK' };
@@ -533,36 +535,45 @@ async function main() {
         await c.waitFor((x) => x.ev === 'error' && x.cmd === 'live_test');
         assert.ok(!d.liveTest);
     });
-    else await t('Live sound test: one 4 h file filled while it plays; a player that reads too far ahead is seen; a play ends it', async () => {
-        const run = async (aheadMs) => {
-            // the car's media engine as another process with the file open: it reads aheadMs in front of the clock
+    else await t('Live sound test: 6 kinds of file, the best AAC and WAV filled while they play; a refused file is passed over; a play ends it', async () => {
+        const run = async (bytes) => {
+            // the car's media engine as another process with the file open: it reads `bytes` in front of the clock
             const proc = path.join(tmp, 'proc7'), pd = path.join(proc, '4242');
             cp.execFileSync('rm', ['-rf', proc]);
             ['fd', 'fdinfo'].forEach((x) => fs.mkdirSync(path.join(pd, x), { recursive: true }));
             fs.writeFileSync(path.join(pd, 'comm'), 'mediaengine\n');
             d.opts.procDir = proc;
             const eng = setInterval(() => {
-                const T = d.liveTest;
-                if (!T || !T.file) return;
-                if (!fs.existsSync(path.join(pd, 'fd', '7'))) { try { fs.symlinkSync(T.file, path.join(pd, 'fd', '7')); } catch (e) { /* there */ } }
-                fs.writeFileSync(path.join(pd, 'fdinfo', '7'), 'pos:\t' + Math.floor(T.info.head + (P.pos + aheadMs) * 48 / 1024 * T.info.slot) + '\nflags:\t0100000\n');
+                const I = d.liveTest && d.liveTest.cur;
+                if (!I || I.file !== P.file) return;
+                try { fs.unlinkSync(path.join(pd, 'fd', '7')); } catch (e) { /* none */ }
+                fs.symlinkSync(I.file, path.join(pd, 'fd', '7'));
+                fs.writeFileSync(path.join(pd, 'fdinfo', '7'), 'pos:\t' + Math.floor(I.info.head + P.pos * I.info.bps / 1000 + bytes) + '\nflags:\t0100000\n');
             }, 5);
             P.files.length = 0;
             c.clear();
             c.send({ cmd: 'live_test' });
-            const r = await c.waitFor((x) => x.ev === 'diag' && x.lines.some((l) => /^Result: /.test(l)), 60000);
+            const r = await c.waitFor((x) => x.ev === 'diag' && x.lines.some((l) => /^Result: /.test(l)), 90000);
             clearInterval(eng);
-            return r.lines;
+            return r.lines.slice(0, 14).filter((x) => !/^\d\d:\d\d:/.test(x));   // (the page's log says them again)
         };
-        let l = await run(1000);
-        assert.ok(l.some((x) => /^Result: OK/.test(x)), l.slice(0, 12).join('\n'));
-        assert.ok(l.some((x) => /says the file is 240 min long/.test(x)) && l.some((x) => /mediaengine/.test(x)), l.slice(0, 12).join('\n'));
-        assert.deepStrictEqual(P.files.map((f) => f.name), ['live.m4a'], 'one file, never switched');
+        // as the car did: 7.1 MB ahead
+        let l = await run(7100000), all = l.slice(0, 14).join('\n');
+        if (process.env.KINO_LOG) console.log(all);
+        assert.ok(l.some((x) => /^Result: OK - AAC, 32 kB frames and WAV 96 kHz 24 bit/.test(x)), all);
+        assert.ok(l.some((x) => /^1\. AAC, 4 kB frames: reads 3\d\.\d s ahead \(7\.\d MB\)$/.test(x)), all);
+        assert.ok(l.some((x) => /^4\. AAC, 32 kB frames: reads [45]\.\d s ahead/.test(x)), all);
+        assert.strictEqual(l.filter((x) => /^Live, .* GOOD$/.test(x)).length, 2, all);
+        assert.deepStrictEqual(P.files.map((f) => f.name), ['livep1.m4a', 'livep2.m4a', 'livep3.m4a', 'livep4.m4a', 'livep5.wav', 'livep6.wav', 'livef4.m4a', 'livef6.wav']);
         assert.ok(!conns.length, 'the sound let go');
-        assert.ok(!fs.existsSync(path.join(cache, 'kinolivetst')), 'its file gone');
-        l = await run(25000);
-        assert.ok(l.some((x) => /^Result: PLAYED WITH PROBLEMS/.test(x)), l.slice(0, 12).join('\n'));
-        assert.ok(l.some((x) => /^Part 1, .*read 2\d\.\d s ahead$/.test(x)) && l.some((x) => /^Part 4, .*PAST/.test(x)), l.slice(0, 12).join('\n'));
+        assert.ok(!fs.existsSync(path.join(cache, 'kinolivetst')), 'its files gone');
+        // a player that refuses the biggest frames and WAV, and reads much further ahead
+        P.refuse = /livep(4|5|6)/;
+        l = await run(60000000); all = l.slice(0, 14).join('\n');
+        P.refuse = null;
+        assert.ok(l.some((x) => /^Result: NO FILE GOOD ENOUGH/.test(x)), all);
+        assert.strictEqual(l.filter((x) => /^[456]\. .*NO: the player said/.test(x)).length, 3, all);
+        assert.ok(!conns.length);
         // a play takes over; a second press stops
         c.clear();
         c.send({ cmd: 'live_test' });
@@ -571,7 +582,7 @@ async function main() {
         await c.waitFor((x) => x.ev === 'diag' && x.lines.some((s) => /NOT FINISHED - a title was played/.test(s)), 10000);
         await c.waitFor((x) => x.ev === 'state' && x.state === 'playing', 30000);
         c.send({ cmd: 'live_test' });
-        await c.waitFor((x) => x.ev === 'diag' && d.liveTest && d.liveTest.ticks && x.lines.some((s) => /^Running: /.test(s)), 20000);
+        await c.waitFor((x) => x.ev === 'diag' && d.liveTest && d.liveTest.cur && d.liveTest.cur.ticks && x.lines.some((s) => /^Running: /.test(s)), 20000);
         assert.ok(!d.cur, 'the film stopped');
         c.clear();
         c.send({ cmd: 'live_test' });

@@ -6,7 +6,7 @@ MediaPlayer play. The MP4 writer and the window/punch logic come from RideTube's
   kinofetch.py fetch <id> <dir> --stream AHEAD_MS,BEHIND_MS [--video-dir D] [--budget N] [--start-ms N] [--video-only]
                      [--ffmpeg P] [--ffprobe P] [--lang xx]       (ytfetch.py's other options are taken and ignored)
   kinofetch.py probe <url>        the owner's test: is this file playable on the car? (JSON on stdout)
-  kinofetch.py livetest <id> <dir> --stream 0,0    the Live sound test (LiveSound below): its sound file, filled as it plays
+  kinofetch.py livetest <id> <dir> --stream 0,0    the Live sound test: its sound files, filled as they play
   kinofetch.py check              offline self-test (ffmpeg runs, the silent AAC frame can be made)
 
 The source, {url, headers?: {name: value}, title?, lang?}: the first line of stdin with --src-stdin (the daemon's way:
@@ -868,23 +868,24 @@ class AudioRoll:
 
 
 # ---------------------------------------------------------------- live sound: one file that is filled while it plays
-# Live TV has no end and nothing ahead to fetch, so rolls (AudioRoll) would come every 20 s or so. LiveSound tries another
-# way: one MP4 that says from the start it is LIVE_HOURS long, every AAC frame in a slot of the same size (so the whole
-# index is known before any sound is), the slots filled a little ahead of playback. The rest is a hole: it takes no
-# storage. Whether BMW's player takes such a file is what `livetest` finds out on the car.
-LIVE_HOURS = 4
-LIVE_SLOT = 1024          # bytes a frame (128 kbit/s AAC: about 350, 768 at most seen); what is left over is zeros
-LIVE_FILE = 'live.m4a'
-
-
-class LiveSound:
-    def __init__(self, d, asc, silence, hours=LIVE_HOURS, slot=LIVE_SLOT, title=None):
-        self.slot, self.silence, self.n = slot, silence, 0          # n: frames written
-        self.total = hours * 3600 * SR // SPF
+# Live TV has no end and nothing ahead to fetch, so rolls (AudioRoll) would come every 20 s or so. Another way: one file
+# that says from the start how long it is, its sound filled in a little ahead of playback; the rest is a hole (it takes no
+# storage). Seen on the car (iDrive 7, 25 Dec 2026): BMW's player takes such a file and does not stall, but it reads about
+# 7 MB ahead - 148 s of AAC in 1024-byte slots - and what it read before it was filled plays as silence. So the bytes a
+# second must go up: bigger slots (LiveAac), or PCM (LivePcm). `livetest` measures which of them the player takes.
+# Files stay under 2 GB: no 64-bit offsets.
+class LiveAac:
+    """MP4: every AAC frame in a slot of `slot` bytes, so the whole index is known before any sound is"""
+    def __init__(self, path, asc, silence, minutes, slot):
+        self.slot, self.silence, self.n, self.path = slot, silence, 0, path      # n: frames written
+        self.total = minutes * 60 * SR // SPF
+        self.bps, self.total_ms = slot * SR / SPF, self.total * SPF * 1000 // SR
+        if self.total * slot >= 2000000000:
+            raise ValueError('the live file would be too big')
         stsd = mp4a_stsd(asc, SR, CH)
         k, r = divmod(self.total, CHUNK_SAMPLES)
         chunks = [CHUNK_SAMPLES] * k + ([r] if r else [])
-        udta = tags_udta(title, 'Kino')
+        udta = tags_udta('Kino live sound test', 'Kino')
         ftyp = box(b'ftyp', b'M4A ', struct.pack('>I', 0x200), b'M4A isomiso2')
 
         def moov(offs):   # (stsz with one size for all: no table)
@@ -894,12 +895,8 @@ class LiveSound:
                 raise ValueError('stsz')
             return m.replace(a, struct.pack('>I4sIII', 20, b'stsz', 0, slot, self.total))
         self.head = len(ftyp) + len(moov([0] * len(chunks))) + 8
-        self.path = os.path.join(d, LIVE_FILE)
-        self.fd = os.open(self.path, os.O_RDWR | os.O_CREAT | os.O_TRUNC, 0o644)
-        os.fchmod(self.fd, 0o644)   # the car's media engine (its own uid) opens it
-        os.write(self.fd, ftyp + moov([self.head + i * CHUNK_SAMPLES * slot for i in range(len(chunks))])
-                 + struct.pack('>I4s', self.total * slot + 8, b'mdat'))
-        os.ftruncate(self.fd, self.head + self.total * slot)
+        self.fd = live_open(path, ftyp + moov([self.head + i * CHUNK_SAMPLES * slot for i in range(len(chunks))])
+                            + struct.pack('>I4s', self.total * slot + 8, b'mdat'), self.total * slot)
 
     def ms(self):
         return self.n * SPF * 1000 // SR
@@ -907,71 +904,145 @@ class LiveSound:
     def add(self, raw):
         if self.n >= self.total:
             raise OSError('the live file is full')
-        if len(raw) > self.slot:   # (never seen at this bitrate: 21 ms of silence rather than a broken file)
-            raw = self.silence
-        os.pwrite(self.fd, raw + bytes(self.slot - len(raw)), self.head + self.n * self.slot)
+        # (a frame over the slot, never seen at this bitrate: 21 ms of silence rather than a broken file)
+        os.pwrite(self.fd, raw if len(raw) <= self.slot else self.silence, self.head + self.n * self.slot)
         self.n += 1
 
 
-# the test: 40 s with the file filled 30 s ahead of playback, then 20, 12 and 6 s; a soft tone that steps up at each
-# part, with as many short beeps a second as the part's number, so a drop is heard and told by its part
-LIVETEST_PARTS = ((30000, 220), (20000, 262), (12000, 330), (6000, 392))   # (ms ahead, Hz)
-LIVETEST_PART_MS = 40000
+class LivePcm:
+    """WAV: stereo PCM"""
+    def __init__(self, path, minutes, sr, bits):
+        self.n, self.path = 0, path      # n: bytes written
+        self.bps, self.total_ms = sr * 2 * bits // 8, minutes * 60000
+        size = self.bps * minutes * 60
+        if size >= 2000000000:
+            raise ValueError('the live file would be too big')
+        self.head, self.size = 44, size
+        self.fd = live_open(path, b'RIFF' + struct.pack('<I', 36 + size) + b'WAVEfmt '
+                            + struct.pack('<IHHIIHH', 16, 1, 2, sr, self.bps, 2 * bits // 8, bits) + b'data' + struct.pack('<I', size), size)
+
+    def ms(self):
+        return self.n * 1000 // self.bps
+
+    def add(self, raw):
+        if self.n + len(raw) > self.size:
+            raise OSError('the live file is full')
+        os.pwrite(self.fd, raw, self.head + self.n)
+        self.n += len(raw)
 
 
-def livetest_pcm():
-    """one second for each part, repeated by livetest: whole cycles in 1 s, so the seconds join without a click (s16le mono)"""
+def live_open(path, head, size):
+    fd = os.open(path, os.O_RDWR | os.O_CREAT | os.O_TRUNC, 0o644)
+    os.fchmod(fd, 0o644)   # the car's media engine (its own uid) opens it
+    os.write(fd, head)
+    os.ftruncate(fd, len(head) + size)
+    return fd
+
+
+# the test's files: (what it is, slot or None, sample rate, bits, minutes: each its own, so the player's times tell them
+# apart; a final's file is a minute shorter). A probe plays 12 s all filled beforehand: does the player take it, how far
+# ahead does it read. A final plays 45 s, filled only as far ahead as the daemon says.
+LIVETEST = (('AAC, 4 kB frames', 4096, SR, 0, 170), ('AAC, 8 kB frames', 8192, SR, 0, 84), ('AAC, 16 kB frames', 16384, SR, 0, 42),
+            ('AAC, 32 kB frames', 32768, SR, 0, 21), ('WAV 48 kHz 16 bit', None, SR, 16, 165), ('WAV 96 kHz 24 bit', None, 96000, 24, 56))
+LIVETEST_PROBE_S, LIVETEST_FINAL_S = 12, 45
+
+
+def livetest_pcm(sr, hz, beeps, secs):
+    """`secs` seconds of a soft tone, a list of 1 s blocks (s16le mono). beeps: that many at the start; 0: one a second"""
     import math
-    for k, (_, hz) in enumerate(LIVETEST_PARTS):
-        sec = array.array('h')
-        for i in range(SR):
-            x = 0.10 * math.sin(2 * math.pi * hz * i / SR)
-            for b in range(k + 1):   # beeps of 70 ms, 150 ms apart, faded in and out
-                j = i - (2400 + b * 7200)
-                if 0 <= j < 3360:
-                    x += 0.18 * math.sin(math.pi * j / 3360) * math.sin(2 * math.pi * 880 * j / SR)
-            sec.append(int(x * 32767))
+
+    def second(at):   # (whole cycles in 1 s: the blocks join without a click)
+        out = array.array('h')
+        n = sr * 7 // 100
+        starts = [int((0.1 + 0.4 * b) * sr) - at * sr for b in range(beeps)] if beeps else [sr // 10]
+        starts = [x for x in starts if -n < x < sr]
+        for i in range(sr):
+            x = 0.10 * math.sin(2 * math.pi * hz * i / sr)
+            for st in starts:
+                j = i - st
+                if 0 <= j < n:
+                    x += 0.2 * math.sin(math.pi * j / n) * math.sin(2 * math.pi * 1000 * j / sr)
+            out.append(int(x * 32767))
         if sys.byteorder == 'big':
-            sec.byteswap()
-        yield sec.tobytes()
+            out.byteswap()
+        return out.tobytes()
+    if not beeps:
+        return [second(0)] * secs
+    first = [second(k) for k in range(1 + int(0.4 * beeps + 0.2))]
+    return (first + [second(99)] * secs)[:secs]
+
+
+def livetest_item(a, k, final):
+    """the k-th file of LIVETEST: (its writer, its sound as pieces in order)"""
+    name, slot, sr, bits, minutes = LIVETEST[k]
+    path = os.path.join(a.dir, f'live{"f" if final else "p"}{k + 1}.' + ('m4a' if slot else 'wav'))
+    secs = LIVETEST_FINAL_S + 60 if final else LIVETEST_PROBE_S + 3
+    blocks = livetest_pcm(sr, (440, 330)[bits > 0] if final else 220 + 40 * k, 0 if final else k + 1, secs)
+    minutes -= final
+    if not slot:
+        def wide(b):   # mono s16 -> stereo, 16 or 24 bit
+            m = array.array('H', b)
+            st = array.array('H', bytes(len(b) * 2))
+            st[0::2] = st[1::2] = m
+            st = st.tobytes()
+            if bits == 16:
+                return st
+            o = bytearray(len(st) // 2 * 3)
+            o[1::3], o[2::3] = st[0::2], st[1::2]
+            return bytes(o)
+        done = {}
+        live, step = LivePcm(path, minutes, sr, bits), sr * 2 * bits // 8 // 25
+        out = []
+        for b in blocks:
+            if id(b) not in done:
+                done[id(b)] = wide(b)
+            w = done[id(b)]
+            out += [(w, i, step) for i in range(0, len(w), step)]   # 40 ms pieces
+        return live, out
+    pcm = b''.join(blocks)
+    wav = (b'RIFF' + struct.pack('<I', 36 + len(pcm)) + b'WAVEfmt ' + struct.pack('<IHHIIHH', 16, 1, 1, SR, SR * 2, 2, 16)
+           + b'data' + struct.pack('<I', len(pcm)) + pcm)
+    r = subprocess.run([a.ffmpeg, '-v', 'error', '-f', 'wav', '-i', 'pipe:0', '-c:a', 'aac', '-b:a', ABR, '-ac', str(CH),
+                        '-ar', str(SR), '-f', 'adts', '-'], input=wav, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=60)
+    frames = adts_frames(r.stdout)
+    if len(frames) * SPF < SR * secs:
+        raise OSError('ffmpeg made no test sound: ' + r.stderr.decode('utf8', 'replace')[-200:])
+    prof, sri, ch = frames[0][1]
+    live = LiveAac(path, struct.pack('>H', ((prof + 1) << 11) | (sri << 7) | (ch << 3)), silent_frame(a.ffmpeg, a.cache_dir or a.dir), minutes, slot)
+    return live, [(f, 0, len(f)) for f, _ in frames]
 
 
 def livetest(a):
-    secs = LIVETEST_PART_MS // 1000
-    parts = list(livetest_pcm())
-    # (the last part's sound goes on to the end of its lead: the player never meets the hole when all is well)
-    pcm = b''.join(p * secs for p in parts) + parts[-1] * 10
-    wav = (b'RIFF' + struct.pack('<I', 36 + len(pcm)) + b'WAVEfmt ' + struct.pack('<IHHIIHH', 16, 1, 1, SR, SR * 2, 2, 16)
-           + b'data' + struct.pack('<I', len(pcm)) + pcm)
-    try:
-        r = subprocess.run([a.ffmpeg, '-v', 'error', '-f', 'wav', '-i', 'pipe:0', '-c:a', 'aac', '-b:a', ABR, '-ac', str(CH),
-                            '-ar', str(SR), '-f', 'adts', '-'], input=wav, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=60)
-        frames = adts_frames(r.stdout)
-        if len(frames) * SPF < SR * secs * len(parts):
-            raise OSError('ffmpeg made no test sound: ' + r.stderr.decode('utf8', 'replace')[-200:])
-        prof, sri, ch = frames[0][1]
-        live = LiveSound(a.dir, struct.pack('>H', ((prof + 1) << 11) | (sri << 7) | (ch << 3)), silent_frame(a.ffmpeg, a.cache_dir or a.dir),
-                         title='Kino live sound test')
-    except (OSError, ValueError, subprocess.SubprocessError) as e:
-        fail(f'livetest: {e}')
+    """told on stdin: "probe k", "final k <ms ahead>" (makes that file, the one before goes), "pos <ms>" (its clock)"""
+    emit(ev='live_tests', names=[x[0] for x in LIVETEST])
+    live = parts = None
+    lead = 0
 
     def fill(play):
-        k = min(len(LIVETEST_PARTS) - 1, play // LIVETEST_PART_MS)
-        want = play + LIVETEST_PARTS[k][0]
-        while live.n < len(frames) and live.ms() < want:
-            live.add(frames[live.n][0])
+        while parts and live.ms() < play + lead:
+            b, i, n = parts.pop()
+            live.add(b[i:i + n])
     try:
-        fill(0)
-        emit(ev='live_file', name=LIVE_FILE, head=live.head, slot=live.slot, spf=SPF, rate=SR, frames=live.n, ms=live.ms(),
-             test_ms=LIVETEST_PART_MS * len(LIVETEST_PARTS), part_ms=LIVETEST_PART_MS, leads=[x[0] for x in LIVETEST_PARTS], total_ms=live.total * SPF * 1000 // SR)
-        for line in sys.stdin:   # "pos <ms>", until the daemon closes it (or kills us)
+        for line in sys.stdin:
             p = line.split()
-            if len(p) == 2 and p[0] == 'pos' and p[1].isdigit():
+            if p[0:1] == ['pos'] and live:
                 n = live.n
                 fill(int(p[1]))
                 if live.n != n:
-                    emit(ev='live', frames=live.n, ms=live.ms())
-    except OSError as e:
+                    emit(ev='live', ms=live.ms())
+            elif p[0:1] in (['probe'], ['final']):
+                final, k = p[0] == 'final', int(p[1])
+                if live:
+                    os.close(live.fd)
+                    os.unlink(live.path)
+                    live = None
+                live, parts = livetest_item(a, k, final)
+                parts.reverse()
+                lead = int(p[2]) if final else 3600000
+                fill(0)
+                emit(ev='live_file', k=k, final=final, name=os.path.basename(live.path), head=live.head, bps=live.bps, ms=live.ms(),
+                     total_ms=live.total_ms, test_ms=1000 * (LIVETEST_FINAL_S if final else LIVETEST_PROBE_S))
+    except (OSError, ValueError, IndexError, subprocess.SubprocessError) as e:
         fail(f'livetest: {e}')
     emit(ev='done')
     return 0

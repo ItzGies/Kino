@@ -393,3 +393,13 @@ First version, forked from RideTube (app 0.7.4, jap-ridetube-d 0.5.15; its histo
   ahead of its clock it reads (/proc/<pid>/fdinfo). No internet. A play, a stop or a second press ends it.
 - Not yet run on a car. If the player does not take the file: short rolls instead, further behind the broadcast.
 - Other car: nothing to port until Live TV itself works on iDrive 7.
+
+## Kino 0.11.2, kn-kino-d 0.1.20: the Live sound test, second round
+
+- The first round on the car (iDrive 7): the player took the 4 h file that is filled while it plays, its clock ran to the
+  end with no stall, but it read 148 s (about 7 MB) ahead all the time and played silence where nothing was filled yet:
+  only the first part was heard. The read-ahead looks like a number of bytes, not of seconds (this round shows which).
+- So the test now plays 6 kinds of file with more bytes a second, 12 s each - AAC in slots of 4, 8, 16 and 32 kB, WAV at
+  48 kHz / 16 bit and 96 kHz / 24 bit - and measures how far ahead of its clock the player reads each. Then the AAC and
+  the WAV with the shortest read-ahead play 45 s, filled only that far and 4 s ahead, as a live channel would be.
+- A file the player refuses is passed over. The files stay under 2 GB, so a live channel changes file every 20 min to 3 h.
