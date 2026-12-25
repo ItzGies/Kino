@@ -403,3 +403,17 @@ First version, forked from RideTube (app 0.7.4, jap-ridetube-d 0.5.15; its histo
   48 kHz / 16 bit and 96 kHz / 24 bit - and measures how far ahead of its clock the player reads each. Then the AAC and
   the WAV with the shortest read-ahead play 45 s, filled only that far and 4 s ahead, as a live channel would be.
 - A file the player refuses is passed over. The files stay under 2 GB, so a live channel changes file every 20 min to 3 h.
+
+## Kino 0.11.3, kn-kino-d 0.1.21: no film played since 0.11.0 (the stream addon was gone)
+
+- The Stremio sync (0.11.0) replaced Kino's addon list with the account's, so a stream addon added in the car was lost
+  unless the account had it too; turning the account's addons off did not bring it back. Now the account's addons come
+  after Kino's own, are marked, and only those go again (addons off, unlinked, dropped by the account). A list that was
+  already replaced cannot be restored: add the stream addon again on the Addons page.
+- A title without a stream: the player shows an error that says why (no stream addon, no answer, nothing found, only
+  torrents, nothing the car decodes); it stayed at "Preparing 0 %". An empty answer is not kept for 10 minutes any more,
+  and without internet (just after the car's start) the addons are asked again twice.
+- With the head unit's clock wrong the addon requests failed: kinofetch.py had no `request`.
+- Diagnostics names the addons and which give streams.
+- The Live sound test's second round on the car: the player reads about 8 to 9 MB ahead, a number of bytes. AAC in
+  32 kB slots: 6.0 s ahead, filled 10 s ahead it played 45 s with no gap. Live TV uses that one.

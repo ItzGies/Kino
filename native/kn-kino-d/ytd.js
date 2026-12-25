@@ -27,7 +27,7 @@ const MEDIA_FILES = ['audio.m4a', 'index.bin', 'video.h264'];
 const VIDEO_DIR_MODE = 0o711;
 // thumb.rgba length -> [w, h]: 160x90 in caches from older proxies, 320x180 since 0.1.6
 const THUMB_SIZES = { 57600: [160, 90], 230400: [320, 180] };
-const VERSION = '0.1.20';   // component.json's (test_ytd.js checks): sent with a log report
+const VERSION = '0.1.21';   // component.json's (test_ytd.js checks): sent with a log report
 // the day this build was released (UTC), bumped with VERSION at each release (tools/release.py refuses one in the
 // future). A head unit clock before it is provably wrong: only then does TLS skip the certificate dates (certTime)
 const BUILT = '2026-12-25';
@@ -2720,6 +2720,7 @@ Daemon.prototype.diagLines = async function () {
     out.push('Kino movie service ' + VERSION + ' (built ' + BUILT + ') | Node ' + process.version + ' | up ' + Math.round(process.uptime()) + ' s' +
         ' | head unit: ' + (fs.existsSync('/usr/lib/oap-mainapp21') ? 'iDrive 8' : 'iDrive 7'));
     { const u = this.usageOf().event(); out.push('Data downloaded: ' + usage.human(u.bytes) + ' this month (' + u.month + '), ' + usage.human(u.trip) + ' since the service started'); }
+    if (this.kino) out.push(this.kino.diag());
     if (this.kino && this.kino.stremio) out.push(this.kino.stremio.diag());
     out.push('# Now');
     out.push('State: ' + this.state + (this.paused ? ' (paused)' : '') + (c ? ' | ' + (c.title || c.id) : '') +

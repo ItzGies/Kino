@@ -1543,6 +1543,49 @@ def probe_cmd(a):
         return 1
 
 
+def request_cmd(a):
+    """request: one HTTP request for the daemon, as its `ytd.js --fetch` child does it; run instead of that one while the
+    clock is wrong (Node 8 cannot skip only the certificate dates; the chain and the name are checked as ever).
+    {method, url, headers, body, timeoutMs} on stdin; {status, body, location?} or {error} on stdout. No redirects."""
+    import http.client
+    import ssl
+    import urllib.parse
+    try:
+        q = json.loads(sys.stdin.read())
+        u = urllib.parse.urlsplit(str(q['url']))
+        loop = u.scheme == 'http' and u.hostname in ('127.0.0.1', 'localhost')
+        if u.scheme != 'https' and not loop:
+            raise ValueError('https only')
+        timeout = (q.get('timeoutMs') or 10000) / 1000
+        body = None if q.get('body') is None else json.dumps(q['body'], separators=(',', ':'), ensure_ascii=False).encode()
+        h = dict(q.get('headers') or {})
+        if body is not None:
+            h['Content-Type'] = 'application/json'
+        port = u.port or (80 if loop else 443)
+        so = Bridge(a.lease or LEASE, count=False).connect(u.hostname, port, timeout)
+        so.settimeout(timeout)
+        if not loop:
+            ctx = ssl.create_default_context(cafile=CA if os.path.isfile(CA) else None)
+            if a.no_cert_time:
+                ctx.verify_flags |= 0x200000   # OpenSSL's X509_V_FLAG_NO_CHECK_TIME
+            so = ctx.wrap_socket(so, server_hostname=u.hostname)
+        c = http.client.HTTPConnection(u.hostname, port, timeout=timeout)
+        c.sock = so
+        h.setdefault('Host', u.netloc.rpartition('@')[2])
+        c.request(str(q.get('method') or 'GET'), (u.path or '/') + ('?' + u.query if u.query else ''), body=body, headers=h)
+        r = c.getresponse()
+        data = r.read((8 << 20) + 1)
+        if len(data) > 8 << 20:
+            raise ValueError('answer too big')
+        out = {'status': r.status, 'body': data.decode('utf-8', 'replace')}
+        if r.getheader('Location'):
+            out['location'] = r.getheader('Location')[:2048]
+    except Exception as e:  # noqa: BLE001 - every failure is the daemon's error text
+        out = {'error': str(e)[:300] or type(e).__name__}
+    print(json.dumps(out))
+    return 0
+
+
 def check_cmd(a):
     import tempfile
     with tempfile.TemporaryDirectory() as t:
@@ -1553,7 +1596,7 @@ def check_cmd(a):
 
 def main(argv=None):
     ap = argparse.ArgumentParser()
-    ap.add_argument('cmd', choices=('fetch', 'probe', 'check', 'livetest'))
+    ap.add_argument('cmd', choices=('fetch', 'probe', 'check', 'livetest', 'request'))
     ap.add_argument('id', nargs='?')
     ap.add_argument('dir', nargs='?')
     ap.add_argument('--cache-dir')
@@ -1585,6 +1628,8 @@ def main(argv=None):
         return probe_cmd(a)
     if a.cmd == 'check':
         return check_cmd(a)
+    if a.cmd == 'request':
+        return request_cmd(a)
     if not a.id or not a.dir:
         fail('fetch needs <id> <dir>')
     if a.cmd == 'livetest':

@@ -336,7 +336,7 @@
   "Last sync: {minutes} min ago": "Zuletzt synchronisiert: vor {minutes} Min.",
   "Not synced yet": "Noch nicht synchronisiert",
   "Continue watching follows you between Kino and Stremio on your TV, phone or computer. Kino syncs when it opens, every 10 minutes and after a film or episode.": "Weiterschauen folgt dir zwischen Kino und Stremio auf TV, Handy oder Computer. Kino synchronisiert beim Öffnen, alle 10 Minuten und nach einem Film oder einer Folge.",
-  "Addons: Kino uses the addons of your Stremio account": "Addons: Kino nutzt die Addons deines Stremio-Kontos",
+  "Addons: your own, and those of your Stremio account": "Addons: deine eigenen und die deines Stremio-Kontos",
   "Addons: Kino keeps its own list": "Addons: Kino behält seine eigene Liste",
   "Sync now": "Jetzt synchronisieren",
   "Use Kino's own addons": "Kinos eigene Addons nutzen",

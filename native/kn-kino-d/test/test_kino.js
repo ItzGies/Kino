@@ -59,10 +59,12 @@ function fakeStremio(req, res, body) {
     if (u === '/stremio/api/getUser') return json({ result: { email: 'driver@example.com', _id: 'u1' } });
     if (u === '/stremio/api/datastoreGet') return json({ result: STREMIO.lib });
     if (u === '/stremio/api/datastorePut') { STREMIO.puts.push(b.changes); return json({ result: { success: true } }); }
-    if (u === '/stremio/api/addonCollectionGet') return json({ result: { addons: [{ transportUrl: 'http://127.0.0.1:' + port + '/a/manifest.json' }, { transportUrl: 'http://127.0.0.1:' + port + '/s/manifest.json' }, { transportUrl: 'https://example.invalid/no' }] } });
+    if (u === '/stremio/api/addonCollectionGet') return json({ result: { addons: acctAddons || [{ transportUrl: 'http://127.0.0.1:' + port + '/a/manifest.json' }, { transportUrl: 'http://127.0.0.1:' + port + '/s/manifest.json' }, { transportUrl: 'https://example.invalid/no' }] } });
     if (u === '/stremio/api/logout') return json({ result: { success: true } });
     res.writeHead(404); return res.end();
 }
+let streamMode = '';
+let acctAddons = null;
 const server = http.createServer((req, res) => {
     const u = req.url;
     if (/^\/(link|stremio)\//.test(u)) { let body = ''; req.on('data', (x) => { body += x; }); req.on('end', () => fakeStremio(req, res, body)); return undefined; }
@@ -82,6 +84,9 @@ const server = http.createServer((req, res) => {
     if (u === '/s/manifest.json') return json({ id: 'test.streams', name: 'Test streams', version: '1.0.0', types: ['movie', 'series'], idPrefixes: ['tt'], resources: [{ name: 'stream', types: ['movie', 'series'], idPrefixes: ['tt'] }], catalogs: [] });
     if (/^\/s\/stream\//.test(u)) {
         streamAsks++;
+        if (streamMode === 'down') { res.writeHead(503); return res.end(); }
+        if (streamMode === 'none') return json({ streams: [] });
+        if (streamMode === 'torrents') return json({ streams: [{ name: 'T', title: 'Test.720p.x264', infoHash: 'ab' }, { name: 'T', title: 'Test.1080p.x264', infoHash: 'cd' }] });
         const m = 'http://127.0.0.1:' + port + '/m/';
         return json({ streams: [
             { name: 'Test 4K', title: 'Test.Movie.2160p.HDR.HEVC.mkv', url: m + 'movie.mkv' },
@@ -201,7 +206,7 @@ async function main() {
     const logs = [];
     const d = new ytdjs.Daemon({
         someip: someip, srcGen: srcGen, ytdec: path.join(__dirname, 'fake_ytdec.js'), cacheDir: cache, logDir: tmp, sock: path.join(tmp, 'ctl.sock'), peerTheirs: path.join(tmp, 'tube-peer.sock'),
-        watchdogMs: 4000, stateDir: stateDir, noSetuid: true, spare: false, resume: false, fetchRetryMs: [], ramDir: null,
+        watchdogMs: 4000, streamsRetryMs: 100, stateDir: stateDir, noSetuid: true, spare: false, resume: false, fetchRetryMs: [], ramDir: null,
         streamAheadMs: 40000, streamBehindMs: 15000, minFreeMb: 1,
         audio8: CAR8 ? { srcGen: srcGen, oapRoot: path.join(tmp, 'oap'), runDir: path.join(tmp, 'run'), oeDir: path.join(tmp, 'oe'), procDir: path.join(tmp, 'proc'),
             // (the unit up 60 s, the 150 s rule: only the app's hello lets the car be asked - audio8 appSeen)
@@ -413,6 +418,76 @@ async function main() {
         assert.strictEqual((await c.waitFor((x) => x.ev === 'stremio' && x.state === 'signed_out')).email, null);
         assert.ok(fs.readFileSync(path.join(tmp, 'state', 'stremio.json'), 'utf8').indexOf('KEY123') < 0, 'the key gone');
         [movie.id, e2, other].forEach((k) => { delete p[k]; });
+    });
+    await t('the account\'s addons come beside Kino\'s own (0.11.0 replaced them: no stream addon left); off or unlinked: only those go', async () => {
+        const base = 'http://127.0.0.1:' + port, names = () => d.kino.addons.map((a) => a.url.replace(base, ''));
+        const until = async (f) => { for (let i = 0; i < 200 && !f(); i++) await sleep(25); assert.ok(f(), names().join(' ')); };
+        const own = ['/a/manifest.json', '/s/manifest.json'];
+        acctAddons = [{ transportUrl: base + '/x/manifest.json' }, { transportUrl: base + '/a/manifest.json' }];   // (no stream addon in the account)
+        const st = d.kino.stremio;
+        st.authKey = 'KEY123';
+        await st.sync('test');
+        assert.deepStrictEqual(names(), own.concat('/x/manifest.json'));
+        c.send({ cmd: 'stremio_addons', on: false });
+        await until(() => names().join() === own.join());
+        c.send({ cmd: 'stremio_addons', on: true });
+        await until(() => names().length === 3);
+        acctAddons = [{ transportUrl: base + '/a/manifest.json' }];
+        await until(() => !st.syncing);
+        await st.sync('test');
+        assert.deepStrictEqual(names(), own, 'dropped by the account: gone here');
+        acctAddons = null;
+        await st.unlink();
+        assert.deepStrictEqual(names(), own);
+    });
+    await t('no stream: an error that says why (it stayed at Preparing 0 %), asked again the next time; a stop ends the wait', async () => {
+        const go = async (mode, re, asks) => {
+            streamMode = mode;
+            d.kino.cache = {};
+            const n = streamAsks;
+            c.clear();
+            c.send({ cmd: 'play', id: movie.id, rect: '1280x720', quality: '720' });
+            const e = await c.waitFor((x) => x.ev === 'error', 10000);
+            assert.ok(re.test(e.msg), e.msg);
+            const sts = c.evs.filter((x) => x.ev === 'state');
+            assert.strictEqual(sts[sts.length - 1].state, 'error');
+            assert.strictEqual(sts[sts.length - 1].id, movie.id);
+            assert.strictEqual(streamAsks - n, asks);
+        };
+        await go('none', /have nothing for this title/, 1);
+        await go('torrents', /2 streams found, but only torrents/, 1);
+        await go('down', /did not answer \(http 503\)/, 3);
+        d.opts.streamsRetryMs = 1000;
+        c.clear();
+        c.send({ cmd: 'play', id: movie.id, rect: '1280x720', quality: '720' });
+        await sleep(300);
+        c.send({ cmd: 'stop' });
+        streamMode = '';
+        await sleep(1500);
+        assert.ok(!c.evs.some((x) => x.ev === 'error') && !d.cur && c.evs.filter((x) => x.ev === 'state').pop().state === 'idle', JSON.stringify(c.evs.slice(-3)));
+        d.opts.streamsRetryMs = 100;
+        // the same film straight after: an empty answer was not kept
+        streamMode = 'none';
+        c.send({ cmd: 'play', id: movie.id, rect: '1280x720', quality: '720' });
+        await c.waitFor((x) => x.ev === 'error', 10000);
+        streamMode = '';
+        c.clear();
+        c.send({ cmd: 'play', id: movie.id, rect: '1280x720', quality: '720' });
+        await c.waitFor((x) => x.ev === 'state' && x.state === 'playing', 30000);
+        c.send({ cmd: 'stop' });
+        await c.waitFor((x) => x.ev === 'state' && x.state === 'idle', 10000);
+        c.send({ cmd: 'diag' });
+        assert.ok((await c.waitFor((x) => x.ev === 'diag', 10000)).lines.some((l) => /^Addons: Test catalog, Test streams \(streams\)$/.test(l)));
+    });
+    await t('the clock wrong: kinofetch.py request answers as the usual helper does', async () => {
+        const run = (q) => new Promise((resolve) => { const p = cp.spawn(PY, ['-I', path.join(__dirname, '..', 'kinofetch.py'), 'request', '--no-cert-time', '--cache-dir', tmp, '--lease', path.join(tmp, 'none')]); let o = ''; p.stdout.on('data', (b) => { o += b; }); p.on('close', () => resolve(JSON.parse(o))); p.stdin.end(JSON.stringify(q)); });
+        const base = 'http://127.0.0.1:' + port;
+        const r = await run({ method: 'GET', url: base + '/a/manifest.json', headers: { Accept: 'application/json' }, body: null, timeoutMs: 5000 });
+        assert.strictEqual(r.status, 200);
+        assert.strictEqual(JSON.parse(r.body).id, 'test.catalog');
+        const h = await run({ method: 'GET', url: base + '/a/catalog/movie/top.json', headers: {}, body: null, timeoutMs: 5000 });
+        assert.ok(h.status === 302 && /^\/cdn/.test(h.location), JSON.stringify(h));
+        assert.ok(/https only/.test((await run({ method: 'GET', url: 'http://example.com/', timeoutMs: 1000 })).error));
     });
     await t('addons: listed, moved, removed (a catalog addon always stays)', async () => {
         c.send({ cmd: 'addons' });

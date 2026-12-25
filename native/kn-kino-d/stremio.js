@@ -36,7 +36,7 @@ class Stremio {
         const j = k.read(this.file, null) || {};
         this.authKey = typeof j.authKey === 'string' && j.authKey ? j.authKey : null;
         this.email = str(j.email, 120) || null;
-        this.useAddons = j.addons !== false;   // the account's addons replace Kino's list (on by default)
+        this.useAddons = j.addons !== false;   // the account's addons beside Kino's own (on by default)
         this.synced = Number(j.synced) || 0;
         this.code = null; this.codeLink = null; this.linking = null;
         this.error = null;
@@ -101,13 +101,15 @@ class Stremio {
         this.save();
         this.d.log('stremio: signed out');
         if (k) this.http('POST', this.api + '/api/logout', { authKey: k }).catch(() => undefined);   // (best effort: the key is gone here either way)
+        await this.dropAddons();
         return this.send();
     }
     setAddons(on) {
         this.useAddons = on === true;
         this.save();
         this.send();
-        return this.authKey && this.useAddons ? this.sync('addons on') : undefined;
+        if (!this.useAddons) return this.dropAddons();
+        return this.authKey ? this.sync('addons on') : undefined;
     }
     // a play ended or stopped: its progress goes up soon (one sync for a few changes)
     soon() {
@@ -213,20 +215,26 @@ class Stremio {
         base._mtime = iso(l.at);
         return base;
     }
-    // the account's addons as Kino's list (Cinemeta kept first if the account has none that gives catalogs)
+    // the account's addons, after Kino's own (until 0.1.20 they replaced them: a stream addon added in the car was gone).
+    // acct: from the account only; those go when the account drops them, is unlinked or its addons are turned off
     async pullAddons() {
         const r = await this.call('addonCollectionGet', { update: true });
         const urls = (r && Array.isArray(r.addons) ? r.addons : []).map((a) => a && a.transportUrl).filter((u) => typeof u === 'string' && this.k.okAddonUrl(u));
-        if (!urls.length) return;
-        const now = this.k.addons.map((a) => a.url);
-        if (urls.join('|') === now.join('|')) return;
-        const old = {};
-        this.k.addons.forEach((a) => { old[a.url] = a; });
-        this.k.addons = urls.slice(0, 24).map((u) => old[u] || { url: u });
-        this.k.write(this.k.addonsFile, this.k.addons);
+        if (!urls.length || !this.authKey || !this.useAddons) return;
+        const have = this.k.addons;
+        const list = have.filter((a) => !a.acct || urls.indexOf(a.url) >= 0);   // (their order, the user's, stays)
+        urls.forEach((u) => { if (!list.some((a) => a.url === u) && list.length < 24) list.push({ url: u, acct: true }); });
+        this.d.log('stremio: ' + urls.length + ' addons in the account, ' + list.filter((a) => a.acct).length + ' of them beside Kino\'s own');
+        await this.setList(list);
+    }
+    async dropAddons() { return this.setList(this.k.addons.filter((a) => !a.acct)); }
+    async setList(list) {
+        const now = this.k.addons;
+        if (!list.length || list.map((a) => a.url).join('|') === now.map((a) => a.url).join('|')) return;
+        this.k.addons = list;
+        this.k.write(this.k.addonsFile, list);
         this.k.cache = {};
         this.k.feedDisk = {};
-        this.d.log('stremio: ' + urls.length + ' addons from the account');
         await this.k.sendAddons();
     }
     diag() {

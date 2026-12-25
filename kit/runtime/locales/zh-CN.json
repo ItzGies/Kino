@@ -358,7 +358,7 @@
   "Last sync: {minutes} min ago": "上次同步：{minutes} 分钟前",
   "Not synced yet": "尚未同步",
   "Continue watching follows you between Kino and Stremio on your TV, phone or computer. Kino syncs when it opens, every 10 minutes and after a film or episode.": "继续观看会在 Kino 与电视、手机或电脑上的 Stremio 之间同步。Kino 在打开时、每 10 分钟以及看完一部电影或一集后同步。",
-  "Addons: Kino uses the addons of your Stremio account": "插件：Kino 使用你 Stremio 账户的插件",
+  "Addons: your own, and those of your Stremio account": "插件：你自己的，以及 Stremio 账户的",
   "Addons: Kino keeps its own list": "插件：Kino 使用自己的列表",
   "Sync now": "立即同步",
   "Use Kino's own addons": "使用 Kino 自己的插件",

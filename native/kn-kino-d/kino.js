@@ -441,28 +441,41 @@ Kino.prototype.related = async function (id) {
 const STREAMS_GRACE_MS = 1500;
 Kino.prototype.streams = async function (e, height, pref) {
     const as = await this.manifests(), all = [], t0 = Date.now();
+    // why there is none, for the player's message: addons asked, not answering, their streams, the torrents among them
+    const why = { asked: 0, failed: 0, found: 0, torrents: 0, msg: '' };
     let early = null;
     const grace = new Promise((r) => { early = r; });
     const asked = Promise.all(as.map(async (a, order) => {
         if (!offers(a.manifest, 'stream', e.type, e.sid)) return;
+        why.asked++;
+        const u = baseOf(a.url) + '/stream/' + encodeURIComponent(e.type) + '/' + encodeURIComponent(e.sid) + '.json';
         try {
-            const j = await this.get(baseOf(a.url) + '/stream/' + encodeURIComponent(e.type) + '/' + encodeURIComponent(e.sid) + '.json', STREAMS_MS);
-            (Array.isArray(j && j.streams) ? j.streams : []).forEach((s, i) => {
+            const j = await this.get(u, STREAMS_MS), ss = Array.isArray(j && j.streams) ? j.streams : [];
+            let ok = 0;
+            ss.forEach((s, i) => {
                 const sc = score(s, height || 720, order * 50 + i, pref);
+                why.found++;
+                if (s && s.infoHash && !s.url) why.torrents++;
                 if (sc === null) return;
+                ok++;
                 const px = s.behaviorHints && s.behaviorHints.proxyHeaders && s.behaviorHints.proxyHeaders.request;
                 const bh = s.behaviorHints || {};
                 all.push({ sc: sc, url: s.url, headers: px && typeof px === 'object' ? px : {}, label: str((s.name || '') + ' ' + (s.title || s.description || ''), 120), addon: str(a.manifest.name, 40),
                     res: resOf([s.name, s.title, s.description, bh.filename].filter((x) => typeof x === 'string').join(' ')),
                     langs: langsOf([s.name, s.title, s.description, bh.filename].filter((x) => typeof x === 'string').join(' ')) });
             });
+            if (!ok) {
+                delete this.cache[u];   // (nothing to play: asked again the next time, not kept 10 minutes)
+                this.log('kino: ' + str(a.manifest.name, 40) + ': ' + ss.length + ' streams, none for the car');
+            }
             if (all.length) setTimeout(early, STREAMS_GRACE_MS);
-        } catch (x) { this.log('kino: streams from ' + str(a.manifest.name, 40) + ': ' + x.message); }
+        } catch (x) { why.failed++; why.msg = x.message; this.log('kino: streams from ' + str(a.manifest.name, 40) + ': ' + x.message); }
     }));
     await Promise.race([asked, grace]);
     const got = all.slice().sort((x, y) => y.sc - x.sc);
     this.log('kino: streams in ' + (Date.now() - t0) + ' ms');
     const out = got.slice(0, CANDS);
+    out.why = why;
     // the heights the streams offer (576p counts as 480p: the setting's steps), for the player's quality list
     out.avail = QSTEPS.filter((q) => all.some((c) => (c.res === 576 ? 480 : c.res) === q)).map(String);
     // the languages their labels name, most streams first
@@ -471,6 +484,14 @@ Kino.prototype.streams = async function (e, height, pref) {
     out.langs = Object.keys(n).sort((a, b) => n[b] - n[a]);
     return out;
 };
+// what the player says when a title has no stream (why: streams()'s)
+function noStreamMsg(w) {
+    if (!w || !w.asked) return 'No stream addon for this title: add one on the Addons page, with the link on your phone';
+    if (w.failed === w.asked) return 'The stream addons did not answer (' + (/ENOTFOUND|EAI_AGAIN|ENETUNREACH|EHOSTUNREACH/.test(w.msg) ? 'no internet yet' : w.msg) + '): try again in a moment';
+    if (!w.found) return 'The stream addons have nothing for this title';
+    if (w.torrents === w.found) return w.found + ' streams found, but only torrents: the car needs an addon with direct links (a debrid service)';
+    return w.found + ' streams found, none the car can play: it needs direct links, H.264 up to 1080p';
+}
 // Up next: the next episode's streams asked while this one plays (kept STREAMS_MS), so it starts without that wait
 Kino.prototype.prefetchNext = function (id, height) {
     const e = this.keys[id], list = e && e.t === 'ep' ? this.episodes[e.series] : null;
@@ -504,7 +525,8 @@ Kino.prototype.addAddon = async function (u) {
     u = String(u || '').trim().replace(/^stremio:\/\//, 'https://');
     const no = (msg) => { this.d.emit({ ev: 'error', cmd: 'addon_add', msg: msg }); return { error: msg }; };
     if (!okUrl(u)) return no('An addon is an https address ending in manifest.json');
-    if (this.addons.some((a) => a.url === u)) { await this.sendAddons(); return { ok: true }; }
+    const there = this.addons.filter((a) => a.url === u)[0];
+    if (there) { if (there.acct) { delete there.acct; this.write(this.addonsFile, this.addons); } await this.sendAddons(); return { ok: true }; }
     if (this.addons.length >= ADDONS_MAX) return no('Too many addons: remove one first');
     try {
         const m = await this.get(u, 0);
@@ -534,6 +556,12 @@ Kino.prototype.moveAddon = function (i, by) {
     this.addons[j] = t;
     this.write(this.addonsFile, this.addons);
     return this.sendAddons();
+};
+
+// Diagnostics: the addons by name, and which of them give streams (no links: they can hold a login)
+Kino.prototype.diag = function () {
+    return 'Addons: ' + this.addons.map((a) => (a.manifest ? str(a.manifest.name, 40) + (offers(a.manifest, 'stream', 'movie', 'tt1') || offers(a.manifest, 'stream', 'series', 'tt1') ? ' (streams)' : '') : 'one that did not answer yet') +
+        (a.acct ? ' [Stremio]' : '')).join(', ');
 };
 
 // ---- the Daemon's side
@@ -743,15 +771,29 @@ function install(Daemon, Account, h) {
         if (!restore) this.emit({ ev: 'state', state: 'preparing', pct: 0, id: id, title: e.label || e.name, buffering: false });
         let cands;
         this.kinoQuality = quality;
-        try { cands = await k.streams(e, height, this.kinoAudio || 'orig'); } catch (x) { cands = []; }
+        for (let n = 0; ; n++) {   // (just after the car's start the internet is not there yet: asked again, twice)
+            try { cands = await k.streams(e, height, this.kinoAudio || 'orig'); } catch (x) { cands = []; this.log('kino: streams: ' + x.message); }
+            const w = cands.why;
+            if (cands.length || n >= 2 || !w || !w.asked || w.failed < w.asked || this.kinoAsk !== ask) break;
+            await new Promise((r) => setTimeout(r, this.opts.streamsRetryMs || 4000));
+            if (this.kinoAsk !== ask) return undefined;
+        }
         // a language switch the playing file already has: that file again (its other track)
         const keep = restore && this.kinoKeep && this.kinoKeep.id === id ? cands.findIndex((c) => c.url === this.kinoKeep.url) : -1;
         if (keep > 0) cands.unshift(cands.splice(keep, 1)[0]);
         this.kinoKeep = null;
         if (this.kinoAsk !== ask) return undefined;   // another play meanwhile
         if (!cands.length) {
-            this.log('kino: no stream for ' + id);
-            return this.emit({ ev: 'error', msg: 'No stream the car can play: add a stream addon with direct (http) links, H.264 up to 1080p' });
+            const msg = noStreamMsg(cands.why);
+            this.log('kino: no stream for ' + id + ': ' + msg);
+            await this.stop(null);   // (what played before: the player shows this title now)
+            if (this.kinoAsk !== ask) return undefined;
+            this.cur = null;
+            this.restart = null;
+            // the state too: with the error alone the player stayed at "Preparing 0 %" (until 0.1.20)
+            this.state = 'error';
+            this.emit({ ev: 'state', state: 'error', pct: 0, id: id, title: e.label || e.name, buffering: false });
+            return this.emit({ ev: 'error', msg: msg });
         }
         this.log('kino: ' + cands.length + ' streams for ' + id + ' at ' + height + 'p; first from ' + cands[0].addon);
         this.kinoSrc = { id: id, cands: cands, i: 0, title: e.label || e.name, lang: this.kinoAudio || 'orig', avail: cands.avail || [], langs: cands.langs || [] };
@@ -770,6 +812,9 @@ function install(Daemon, Account, h) {
     // series' earlier episodes (their fingerprints kept in state/kino-intros.json: INTRO_KEEP per series, INTRO_SERIES
     // series); an intro found is said {ev: intro, id, from, to} (seconds) and kept for the episode
     const INTRO_KEEP = 3, INTRO_SERIES = 12, FP_MAX = 3600 * intro.BANDS;
+    // a stop while the addons are still asked: that start ends there
+    const stopAll = P.stop;
+    P.stop = function (reason) { if (reason) this.kinoAsk = null; return stopAll.apply(this, arguments); };
     P.kinoIntros = function () {
         const k = this.kinoInit();
         if (!this.introsDb) {
@@ -1022,4 +1067,4 @@ function install(Daemon, Account, h) {
     };
 }
 
-module.exports = { install: install, Kino: Kino, score: score, resOf: resOf, langsOf: langsOf, langScore: langScore, posterOf: posterOf, parseSubs: parseSubs, offers: offers, key: key, DEFAULT_ADDONS: DEFAULT_ADDONS, BAD_RE: BAD_RE };
+module.exports = { install: install, Kino: Kino, score: score, noStreamMsg: noStreamMsg, resOf: resOf, langsOf: langsOf, langScore: langScore, posterOf: posterOf, parseSubs: parseSubs, offers: offers, key: key, DEFAULT_ADDONS: DEFAULT_ADDONS, BAD_RE: BAD_RE };

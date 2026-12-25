@@ -336,7 +336,7 @@
   "Last sync: {minutes} min ago": "Laatst gesynchroniseerd: {minutes} min geleden",
   "Not synced yet": "Nog niet gesynchroniseerd",
   "Continue watching follows you between Kino and Stremio on your TV, phone or computer. Kino syncs when it opens, every 10 minutes and after a film or episode.": "Verder kijken volgt je tussen Kino en Stremio op je tv, telefoon of computer. Kino synchroniseert bij het openen, elke 10 minuten en na een film of aflevering.",
-  "Addons: Kino uses the addons of your Stremio account": "Add-ons: Kino gebruikt de add-ons van je Stremio-account",
+  "Addons: your own, and those of your Stremio account": "Add-ons: je eigen en die van je Stremio-account",
   "Addons: Kino keeps its own list": "Add-ons: Kino houdt een eigen lijst",
   "Sync now": "Nu synchroniseren",
   "Use Kino's own addons": "Kino's eigen add-ons gebruiken",

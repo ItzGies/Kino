@@ -9,7 +9,7 @@ accounts). This file can be deleted once its content has moved into the other do
 
 ## Where things stand (25 December 2026)
 
-- On main: app 0.11.2, kn-kino-d 0.1.20, kn-tube-d 0.1.4, kn-ffmpeg 6.1.4, installed from the MGU Store as a repo tree
+- On main: app 0.11.3, kn-kino-d 0.1.21, kn-tube-d 0.1.4, kn-ffmpeg 6.1.4, installed from the MGU Store as a repo tree
   (`ItzGies/Kino`, branch `main`). CI (`.github/workflows/prebuilt.yml`) builds the programs, runs every test and
   commits them. Work goes to `main`; as few branches as possible.
 - Confirmed on the iDrive 7 car: everything up to 0.11.0 (movies, YouTube mode, Stremio sync, Skip intro).
