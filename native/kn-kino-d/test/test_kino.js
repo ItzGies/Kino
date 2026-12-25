@@ -105,7 +105,9 @@ const server = http.createServer((req, res) => {
 
 // ---- a simulated MediaPlayer (and CommandControl) over the fake someip
 function mp4Ms(file) {
-    const b = fs.readFileSync(file), i = b.indexOf('mvhd');
+    const b = Buffer.alloc(65536), fd = fs.openSync(file, 'r');   // (the start only: the live test's file says it is 690 MB)
+    fs.readSync(fd, b, 0, b.length, 0); fs.closeSync(fd);
+    const i = b.indexOf('mvhd');
     return Math.round(b.readUInt32BE(i + 20) * 1000 / b.readUInt32BE(i + 16));
 }
 const P = { file: null, dur: 0, pos: 0, playing: false, files: [], seeks: [] };
@@ -523,6 +525,58 @@ async function main() {
         await c.waitFor((x) => x.ev === 'state' && x.state === 'playing', 30000);
         c.send({ cmd: 'stop' });
         await c.waitFor((x) => x.ev === 'state' && x.state === 'idle', 10000);
+    });
+    if (CAR8) await t('Live sound test: not on iDrive 8', async () => {
+        assert.ok(c.evs.concat([]).length >= 0 && !d.liveTest);
+        c.clear();
+        c.send({ cmd: 'live_test' });
+        await c.waitFor((x) => x.ev === 'error' && x.cmd === 'live_test');
+        assert.ok(!d.liveTest);
+    });
+    else await t('Live sound test: one 4 h file filled while it plays; a player that reads too far ahead is seen; a play ends it', async () => {
+        const run = async (aheadMs) => {
+            // the car's media engine as another process with the file open: it reads aheadMs in front of the clock
+            const proc = path.join(tmp, 'proc7'), pd = path.join(proc, '4242');
+            cp.execFileSync('rm', ['-rf', proc]);
+            ['fd', 'fdinfo'].forEach((x) => fs.mkdirSync(path.join(pd, x), { recursive: true }));
+            fs.writeFileSync(path.join(pd, 'comm'), 'mediaengine\n');
+            d.opts.procDir = proc;
+            const eng = setInterval(() => {
+                const T = d.liveTest;
+                if (!T || !T.file) return;
+                if (!fs.existsSync(path.join(pd, 'fd', '7'))) { try { fs.symlinkSync(T.file, path.join(pd, 'fd', '7')); } catch (e) { /* there */ } }
+                fs.writeFileSync(path.join(pd, 'fdinfo', '7'), 'pos:\t' + Math.floor(T.info.head + (P.pos + aheadMs) * 48 / 1024 * T.info.slot) + '\nflags:\t0100000\n');
+            }, 5);
+            P.files.length = 0;
+            c.clear();
+            c.send({ cmd: 'live_test' });
+            const r = await c.waitFor((x) => x.ev === 'diag' && x.lines.some((l) => /^Result: /.test(l)), 60000);
+            clearInterval(eng);
+            return r.lines;
+        };
+        let l = await run(1000);
+        assert.ok(l.some((x) => /^Result: OK/.test(x)), l.slice(0, 12).join('\n'));
+        assert.ok(l.some((x) => /says the file is 240 min long/.test(x)) && l.some((x) => /mediaengine/.test(x)), l.slice(0, 12).join('\n'));
+        assert.deepStrictEqual(P.files.map((f) => f.name), ['live.m4a'], 'one file, never switched');
+        assert.ok(!conns.length, 'the sound let go');
+        assert.ok(!fs.existsSync(path.join(cache, 'kinolivetst')), 'its file gone');
+        l = await run(25000);
+        assert.ok(l.some((x) => /^Result: PLAYED WITH PROBLEMS/.test(x)), l.slice(0, 12).join('\n'));
+        assert.ok(l.some((x) => /^Part 1, .*read 2\d\.\d s ahead$/.test(x)) && l.some((x) => /^Part 4, .*PAST/.test(x)), l.slice(0, 12).join('\n'));
+        // a play takes over; a second press stops
+        c.clear();
+        c.send({ cmd: 'live_test' });
+        await c.waitFor((x) => x.ev === 'diag' && x.lines.some((s) => /^Running: /.test(s)), 20000);
+        c.send({ cmd: 'play', id: movie.id, rect: '1280x720', quality: '720' });
+        await c.waitFor((x) => x.ev === 'diag' && x.lines.some((s) => /NOT FINISHED - a title was played/.test(s)), 10000);
+        await c.waitFor((x) => x.ev === 'state' && x.state === 'playing', 30000);
+        c.send({ cmd: 'live_test' });
+        await c.waitFor((x) => x.ev === 'diag' && d.liveTest && d.liveTest.ticks && x.lines.some((s) => /^Running: /.test(s)), 20000);
+        assert.ok(!d.cur, 'the film stopped');
+        c.clear();
+        c.send({ cmd: 'live_test' });
+        await c.waitFor((x) => x.ev === 'diag' && x.lines.some((s) => /NOT FINISHED - stopped by hand/.test(s)), 10000);
+        assert.ok(!conns.length);
     });
     await t('unit: ranking, BAD_RE, subtitles parser, offers', async () => {
         const s = (name, title, extra) => Object.assign({ name: name, title: title, url: 'https://x/y' }, extra || {});

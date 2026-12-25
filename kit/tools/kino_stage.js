@@ -84,7 +84,7 @@ async function stage() {
                 if (m.cmd === 'thumb') { if (!pics[m.id]) pics[m.id] = picture(n++); send({ ev: 'thumb', id: m.id, w: 320, h: 180, rgba: pics[m.id] }); }
                 if (m.cmd === 'auth_status') send({ ev: 'auth', state: 'signed_in' });
                 if (m.cmd === 'diag') send({ ev: 'diag', version: '0.1.15', ready: true, lines: ['Kino movie service 0.1.15 (built 2026-12-23) | Node v8.16.2 | up 120 s | head unit: iDrive 7', '# Now', 'State: idle', '# Sound', 'Connection to the car: none', '# Hand-over (YouTube service)', 'YouTube service: running, not playing', '# Log (the last lines, UTC)', '12:00:00 listening on /run/kn-kino-d/ctl.sock'] });
-                if (m.cmd === 'hello') send({ ev: 'hello', service: '0.1.4', caps: ['kino', 'related', 'remote', 'subs', 'subs_toggle', 'loop', 'sound_level', 'trailer', 'fresh', 'usage', 'stremio', 'intro'] });
+                if (m.cmd === 'hello') send({ ev: 'hello', service: '0.1.4', caps: ['kino', 'related', 'remote', 'subs', 'subs_toggle', 'loop', 'sound_level', 'trailer', 'fresh', 'usage', 'stremio', 'intro', 'live_test'] });
                 if (m.cmd === 'trailer') send({ ev: 'trailer', id: m.id, yt: /^m/.test(m.id) ? 'TrailerLong' : null });
                 // (New episodes: KINO_STAGE_FRESH=1; each series' next episode always)
                 if (m.cmd === 'fresh') send({ ev: 'fresh', items: process.env.KINO_STAGE_FRESH ? [{ id: id('f1ep'), title: 'S2 E1 \u00b7 Back to School', channel: SHOWS[0][0], duration_s: 1320, meta: ['2026-12-20'] }] : [],

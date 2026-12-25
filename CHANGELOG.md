@@ -381,3 +381,15 @@ First version, forked from RideTube (app 0.7.4, jap-ridetube-d 0.5.15; its histo
   event intro, cap intro. Only ever pressed, never skipped by itself.
 - kn-ffmpeg 6.1.4: the filters for that (asplit, bandpass, astats, ametadata, amerge, asetpts) and the pcm_s16le
   encoder for its null output. An older kn-ffmpeg just measures nothing.
+
+## Kino 0.11.1, kn-kino-d 0.1.19: the Live sound test (the first step to Live TV, iDrive 7)
+
+- Live TV will come from Stremio addons (`tv` / `channel` catalogs), iDrive 7 first; iDrive 8 is on hold. BMW's player
+  takes whole files and a live channel has nothing ahead to fetch, so rolls would switch every 20 s or so.
+- kinofetch.py's `LiveSound` is another way: one MP4 that says from the start it is 4 hours long, every AAC frame in a
+  slot of 1024 bytes (the index is known before the sound is), filled a little ahead of playback; the rest is a hole.
+- Diagnostics > Live sound test (`live_test`, cap `live_test`, livetest.js; parked only, not on iDrive 8): plays such a
+  file for 160 s, filled 30, 20, 12 and 6 s ahead, and says whether the player took it, stalled or stopped, and how far
+  ahead of its clock it reads (/proc/<pid>/fdinfo). No internet. A play, a stop or a second press ends it.
+- Not yet run on a car. If the player does not take the file: short rolls instead, further behind the broadcast.
+- Other car: nothing to port until Live TV itself works on iDrive 7.

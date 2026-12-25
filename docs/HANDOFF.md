@@ -7,18 +7,16 @@ then [DESIGN.md](DESIGN.md), [DEVELOPMENT.md](DEVELOPMENT.md) and the [CHANGELOG
 This repository is public: nothing secret goes in here (no keys, no VINs, no addon links with tokens, no debrid
 accounts). This file can be deleted once its content has moved into the other docs.
 
-## Where things stand (December 2026)
+## Where things stand (25 December 2026)
 
-- iDrive 7 (MGU): app 0.5.0, kn-kino-d 0.1.7, kn-ffmpeg 6.1.2. Installed from the MGU Store as a repo tree
-  (`ItzGies/Kino`, branch `main`). CI (`.github/workflows/prebuilt.yml`) builds ytdec and FFmpeg, runs every test and
-  commits the programs.
-- Confirmed on the car: install, catalogs, search, playback (sound in sync, the roll switch barely audible), episodes
-  back to back, faster starts (0.1.4), the new look (0.2/0.3).
-- Built and tested on the simulator only, not yet confirmed on the car: posters and the featured backdrop (0.3.0), the
-  quality list (0.3.0), the new mark (0.3.1), sound language and the Audio list (0.4.0), the merged Library, shelves
-  from disk, poster warm-up and the stream look-ahead (0.5.0).
-- kn-kino-d 0.1.9: the iDrive 7 sound moved to `audio7.js`, unchanged (the first step to iDrive 8). Not yet on the car.
-- Next: an iDrive 8 version: the plan is in [IDRIVE8.md](IDRIVE8.md). A friend with an iDrive 8 car can test.
+- On main: app 0.11.1, kn-kino-d 0.1.19, kn-tube-d 0.1.4, kn-ffmpeg 6.1.4, installed from the MGU Store as a repo tree
+  (`ItzGies/Kino`, branch `main`). CI (`.github/workflows/prebuilt.yml`) builds the programs, runs every test and
+  commits them. Work goes to `main`; as few branches as possible.
+- Confirmed on the iDrive 7 car: everything up to 0.11.0 (movies, YouTube mode, Stremio sync, Skip intro).
+- iDrive 8 (`kn_kino8`): still waiting for a real test on a friend's car.
+- In progress: **Live TV**, iDrive 7 only for now, channels from Stremio addons. First the Live sound test (Settings >
+  Diagnostics; CHANGELOG 0.11.1), whose result decides how the sound is handed over. Then: HLS in kn-ffmpeg and a live
+  mode in kinofetch.py; then a Live tab, shown only when an addon offers channels.
 
 ## Decisions (and why)
 

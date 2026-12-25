@@ -1329,7 +1329,8 @@ mgu.run({
             const { textSheet } = require('./kit/sheet');
             askDiags();
             ctx.sheet(textSheet({ title: 'Diagnostics', heading: 'Kino diagnostics', lines: diagLines,
-                actions: [{ label: 'Refresh', run: () => { askDiags(); return null; } }] }));
+                actions: () => (kinoModel.can('live_test') && !parked.moving() ? [{ label: 'Live sound test', run: () => { kinoModel.send({ cmd: 'live_test' }); return null; } }] : [])   // (its lines come by themselves: livetest.js)
+                    .concat([{ label: 'Refresh', run: () => { askDiags(); return null; } }]) }));
         }
         // (Kino) the top bar: the mark, the pages as words (the one shown underlined in coral), then Search, Now playing
         // (while something plays) and Settings at the right. Its targets are recorded before the page's (the knob starts

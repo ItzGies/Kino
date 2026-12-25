@@ -2,6 +2,7 @@
 """kinofetch.py against real ffmpeg and a local Range server: python3 -I test/test_kinofetch.py
 Needs ffmpeg/ffprobe on PATH (KINO_FFMPEG / KINO_FFPROBE). Makes its test files in a temp folder."""
 import json
+import re
 import os
 import struct
 import subprocess
@@ -277,6 +278,25 @@ def main():
                     subprocess.run([FETCH_FF, '-v', 'error', '-y', '-i', quiet] + (['-af', af] if af else []) + ['-c:a', 'aac', '-b:a', '128k', '-ac', '2', '-ar', '48000', '-f', 'mpegts', o], check=True)
                     outs[lvl] = rms_at(o, 2.0)
                 ok(outs['steady'] > outs[''] * 1.8, f'steady: quiet sound brought up ({outs[""]:.4f} -> {outs["steady"]:.4f})')
+
+            # the Live sound test: one file that says 4 h, filled as "pos" goes on; what is filled plays without a gap
+            ld = os.path.join(t, 'live')
+            os.makedirs(ld)
+            lp = subprocess.Popen([sys.executable, '-I', FETCH, 'livetest', '--ffmpeg', FETCH_FF, '--', 'kinolivetst', ld], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+            le = json.loads(lp.stdout.readline())
+            lf = os.path.join(ld, le.get('name', '?'))
+            ok(le['ev'] == 'live_file' and 30000 <= le['ms'] < 30100, f'live test: 30 s filled at the start {le}')
+            for at in range(0, 160001, 1000):
+                lp.stdin.write(f'pos {at}\n')
+            lp.stdin.close()
+            last = [json.loads(x) for x in lp.stdout]
+            lp.wait(20)
+            ms = [x['ms'] for x in last if x['ev'] == 'live']
+            ok(last[-1]['ev'] == 'done' and 166000 <= ms[-1] < 166100, f'live test: filled 6 s past the end ({ms[-1]})')
+            st_ = os.stat(lf)
+            ok(st_.st_size > 600 << 20 and st_.st_blocks * 512 < 12 << 20, f'live test: {st_.st_size >> 20} MiB said, {st_.st_blocks * 512 >> 10} KiB used')
+            r = subprocess.run([FF, '-hide_banner', '-v', 'info', '-i', lf, '-t', '165', '-af', 'silencedetect=n=-45dB:d=0.03', '-f', 'null', '-'], capture_output=True, text=True)
+            ok('Duration: 04:00:00' in r.stderr and not [x for x in re.findall(r'silence_start: ([\d.-]+)', r.stderr) if float(x) > 0.1] and 'rror' not in r.stderr, 'live test: 4 h long, no gap, no decoding error ' + r.stderr[-300:])
 
             # 4: a file the car cannot decode
             d, evs, code, err = run(t, 'bad.mkv')

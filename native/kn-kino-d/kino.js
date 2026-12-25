@@ -569,7 +569,7 @@ function install(Daemon, Account, h) {
         this.log('hello: app ' + (/^\d+(\.\d+){0,3}$/.test(String(m.app)) ? m.app : 'unknown') + ', lang ' + (this.hl || '-'));
         const clk = h.clockBehind((this.opts.now || Date.now)());
         this.clockSaid = clk;
-        this.emit(Object.assign({ ev: 'hello', service: h.VERSION, caps: KINO_CAPS.concat(this.ram ? ['stream'] : []) }, clk ? { clock: clk } : {}));
+        this.emit(Object.assign({ ev: 'hello', service: h.VERSION, caps: KINO_CAPS.concat(h.ID8 ? [] : ['live_test'], this.ram ? ['stream'] : []) }, clk ? { clock: clk } : {}));
         this.kino.manifests().catch(() => undefined);   // warm: the first page needs them
         const st = this.kino.stremio;
         if (st.authKey && Date.now() - st.synced > 120000) st.sync('app opened');
@@ -603,6 +603,7 @@ function install(Daemon, Account, h) {
         case 'stremio_unlink': return k.stremio.unlink();
         case 'stremio_sync': return k.stremio.sync('asked');
         case 'stremio_addons': return k.stremio.setAddons(m.on === true);
+        case 'live_test': return this.liveTestToggle();   // livetest.js
         case 'fresh': return k.fresh();
         case 'audio_lang': return this.kinoAudioLang(m.lang, m.now === true);
         case 'sound_level': return this.kinoSoundLevel(m.level, m.now === true);

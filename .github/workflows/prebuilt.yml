@@ -24,6 +24,7 @@ on:
       - native/kn-kino-d/usage.js
       - native/kn-kino-d/stremio.js
       - native/kn-kino-d/intro.js
+      - native/kn-kino-d/livetest.js
       - native/kn-tube-d/**
       - native/ytaud/**
       # the iDrive 8 app (apps/kn_kino8) is made from these

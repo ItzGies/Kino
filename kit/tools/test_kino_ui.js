@@ -107,7 +107,10 @@ async function main() {
         assert.ok(/# MOVIES & SERIES · kn-kino-d\nConnection: yes \| player: idle\nKino movie service 0\.1\.15/.test(all), all);
         assert.ok(/# YOUTUBE · kn-tube-d\nConnection: yes \| player: idle\nKino YouTube service \(RideTube\) 0\.1\.4/.test(all), all);
         d.got.length = 0;
-        const refresh = sh.spec.actions[0];
+        const live = sh.spec.actions()[0], refresh = sh.spec.actions()[1];
+        assert.strictEqual(live.label, 'Live sound test');
+        live.run(); await frame(400);
+        assert.ok(d.got.some((m) => m.cmd === 'live_test'), 'the test asked of the movie service');
         assert.strictEqual(refresh.label, 'Refresh');
         refresh.run(); await frame(400);
         assert.ok(d.got.some((m) => m.cmd === 'diag'), 'asked again');
