@@ -25,6 +25,8 @@ on:
       - native/kn-kino-d/usage.js
       - native/kn-kino-d/stremio.js
       - native/kn-kino-d/intro.js
+      - native/kn-kino-d/thumb.js
+      - native/kn-kino-d/vendor/**
       - native/kn-kino-d/livetest.js
       - native/kn-tube-d/**
       - native/ytaud/**
@@ -95,6 +97,7 @@ jobs:
           cd native/kn-kino-d
           python3 -I test/test_kinofetch.py
           node test/test_intro.js
+          node test/test_thumb.js
           node test/test_kino.js
           KINO_CAR=8 node test/test_kino.js
           node test/id8/test_sound.js
@@ -155,6 +158,8 @@ jobs:
           python3 tools/stage_kino8.py
           node kit/tools/test_node8.js
           node kit/tools/test_keyboard.js
+          node kit/tools/test_kino_video8.js
+          KINO_HMI=ID7 node kit/tools/test_kino_video8.js
           MGU_STORE=/tmp/mgu-store node kit/tools/test_mgu8.js
 
       - name: Commit the programs

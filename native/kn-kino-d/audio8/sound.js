@@ -488,18 +488,19 @@ DynRoute.prototype.getFocus = async function (hint) {
 /* Connected to the car's audio, as BMW's SDK waits for it before it plays: ms at most, what it said either way. */
 DynRoute.prototype.waitConnected = async function (ms) {
     const end = Date.now() + ms;
-    let conn, focus, said = '';
+    let conn, focus, said = '', lost = false;
     for (;;) {
         conn = await this.value('connectionState');
         if (conn === undefined && this.ev.connectionState) conn = this.ev.connectionState.v;
         focus = await this.value('currentAudioFocus');
         const now = show(conn);
         if (now !== said.slice(-now.length)) said += (said ? ' -> ' : '') + now;
-        if (conn === 'CS_CONNECTED' || Date.now() > end || this.s.cancelled) break;
+        lost = conn === 'CS_DISCONNECTED' && !!focus && focus.token === this.token && focus.status === 'LOST_FOCUS';
+        if (conn === 'CS_CONNECTED' || lost || Date.now() > end || this.s.cancelled) break;
         await sleep(300);
     }
     this.say('  connectionState ' + said + ' | currentAudioFocus ' + show(focus));
-    return { conn: conn, focus: focus, ours: !!(focus && focus.token === this.token) };
+    return { conn: conn, focus: focus, lost: lost, ours: !!(focus && focus.token === this.token) };
 };
 /* What the player says of the item it took: its own words for our file name show the form was understood. */
 DynRoute.prototype.echo = function (value) {
@@ -642,7 +643,19 @@ DynRoute.prototype.enter = async function (hint) {
     if (this.entered) return this.conn;
     await this.open();
     if (!this.token) await this.getFocus(hint);
-    this.conn = await this.waitConnected(this.o.dynConnectMs === undefined ? 5000 : this.o.dynConnectMs);
+    const ms = this.o.dynConnectMs === undefined ? 5000 : this.o.dynConnectMs;
+    this.conn = await this.waitConnected(ms);
+    // (Kino) a play right after a release: the car was still closing the connection before, gave a token and took the
+    // focus back with it (seen on a car 27 Dec 2026: 5 s of silence, then nothing). Closed now: asked again
+    for (let n = 0; n < 2 && this.conn.lost && !this.s.cancelled; n++) {
+        this.say('  the focus was taken back at once (the connection before was still closing): asked again');
+        if (this.beat) clearInterval(this.beat);
+        this.beat = null;
+        this.token = null;
+        await sleep(200);
+        await this.getFocus(hint);
+        this.conn = await this.waitConnected(ms);
+    }
     this.entered = true;
     return this.conn;
 };

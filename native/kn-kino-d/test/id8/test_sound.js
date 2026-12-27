@@ -259,6 +259,19 @@ async function main() {
         await u.a.release();
     });
 
+    await t('a play right after a release: the car, still closing the connection before, takes the new focus back - asked again, then it plays', async () => {
+        const u = await unit({ start: 'auto', closeMs: 250, needConn: true, connectMs: 20 }, { audio: { dynConnectMs: 1500 } });
+        await u.a.play(u.file);
+        await u.a.release();
+        u.car.calls.length = 0;
+        const t0 = Date.now();
+        await u.a.play(u.file);
+        assert.strictEqual(u.a.connId, 'snd');
+        assert.strictEqual(u.car.dyn('getAudioFocus').length, 2, u.story());
+        assert.ok(/focus was taken back at once/.test(u.story()) && Date.now() - t0 < 1400, 'not the whole wait: ' + (Date.now() - t0) + ' ms\n' + u.story());
+        await u.a.release();
+    });
+
     await t('a player that needs the connection first and gets it late; a token lost once: asked again, then it plays', async () => {
         let u = await unit({ needConn: true, connectMs: -1, connectOnList: true }, { audio: { dynConnectMs: 400 } });
         await u.a.play(u.file);

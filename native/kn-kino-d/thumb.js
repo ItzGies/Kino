@@ -2,7 +2,7 @@
 // node22 thumb.js <id> [--lease <path>]: i.ytimg.com's mqdefault.jpg as 320x180 RGBA (230400 bytes) on stdout.
 // node22 thumb.js --avatar <url> [--lease <path>]: a commenter's picture (YouTube's image hosts only) as 64x64 RGBA.
 // node22 thumb.js --url <https url> [--lease <path>]: Kino: an addon's picture (a background, an episode still or a
-// poster; JPEG) as 320x180 RGBA. A tall picture (a poster) sits in the middle of a dark band, a wide one fills the tile.
+// poster; JPEG or WebP) as 320x180 RGBA. A tall picture (a poster) sits in the middle of a dark band, a wide one fills the tile.
 // Runs as the fetch uid (env: only the Store's proxy, RT_PROXY; cwd /); the car has no image library, so the JPEG is decoded here.
 const https = require('https');
 const proxy = require('./proxy.js');
@@ -57,9 +57,42 @@ function fetchJpeg(host, where, lookup, via, hops) {
     });
 }
 
+// WebP (many of Stremio's posters, 27 Dec 2026: 18 of its top 40): libwebp's decoder as WebAssembly, loaded at the first
+const isWebp = (b) => b.length > 16 && b.toString('latin1', 0, 4) === 'RIFF' && b.toString('latin1', 8, 12) === 'WEBP';
+let webpMod = null;
+function webp() {
+    if (!webpMod) {
+        const dir = require('path').join(__dirname, 'vendor', 'webp-wasm');
+        webpMod = import(require('url').pathToFileURL(require('path').join(dir, 'webp_dec.mjs')).href)
+            .then((m) => m.default({ wasmBinary: require('fs').readFileSync(require('path').join(dir, 'webp_dec.wasm')) }));
+        webpMod.catch(() => { webpMod = null; });
+    }
+    return webpMod;
+}
+// the size a WebP says it has (VP8X, VP8, VP8L), before anything is decoded; null: not one of them
+function webpSize(b) {
+    const kind = b.toString('latin1', 12, 16);
+    if (b.length < 30) return null;
+    if (kind === 'VP8X') return [b.readUIntLE(24, 3) + 1, b.readUIntLE(27, 3) + 1];
+    if (kind === 'VP8 ') return [b.readUInt16LE(26) & 0x3fff, b.readUInt16LE(28) & 0x3fff];
+    if (kind === 'VP8L') { const v = b.readUInt32LE(21); return [(v & 0x3fff) + 1, ((v >>> 14) & 0x3fff) + 1]; }
+    return null;
+}
+// a picture's bytes -> what thumbRgba takes: the JPEG as it is, a WebP decoded
+function readable(b) {
+    if (!isWebp(b)) return Promise.resolve(b);
+    const s = webpSize(b);
+    if (!s || s[0] * s[1] > 12e6) return Promise.reject(new Error('webp: ' + (s ? s.join('x') + ' is too big' : 'not understood')));
+    return webp().then((m) => {
+        const r = m.decode(b);
+        if (!r) throw new Error('webp: not decoded');
+        return { width: r.width, height: r.height, data: r.data };
+    });
+}
+
 function thumbRgba(jpeg, w, h, fit) {
     w = w || W; h = h || H;
-    const img = decode(jpeg, { useTArray: true, formatAsRGBA: true, maxResolutionInMP: 12, maxMemoryUsageInMB: 128 });
+    const img = jpeg.data ? jpeg : decode(jpeg, { useTArray: true, formatAsRGBA: true, maxResolutionInMP: 12, maxMemoryUsageInMB: 128 });
     const out = Buffer.alloc(w * h * 4);
     // fit: a picture much taller than the tile is drawn whole, centred, on #141414; else it is cropped to fill
     const tall = fit && fit !== 'cover' && img.width / img.height < (w / h) * 0.75;
@@ -86,7 +119,7 @@ function avatarWhere(u) {
     return m ? [m[1], m[2].replace(/=[swh]\d+[^/]*$/, '') + '=s' + AV + '-c-k-c0x00ffffff-no-rj'] : null;
 }
 
-module.exports = { thumbRgba, uplinkLookup, avatarWhere };
+module.exports = { thumbRgba, readable, uplinkLookup, avatarWhere };
 
 // one picture: argv-style args ([id] | ['--url'|'--poster'|'--avatar', url] [, '--lease', path]) -> RGBA
 function job(a) {
@@ -96,7 +129,7 @@ function job(a) {
     const li = a.indexOf('--lease');
     if (av || url ? !where : !/^[A-Za-z0-9_-]{11}$/.test(id || '')) return Promise.reject(new Error(av ? 'bad avatar' : url ? 'bad url' : 'bad id'));
     if (li > 0 && !a[li + 1]) return Promise.reject(new Error('--lease needs a path'));
-    return fetchJpeg(where[0], where[1], uplinkLookup(li > 0 ? a[li + 1] : undefined), proxy.fromEnv(), url ? 0 : undefined)
+    return fetchJpeg(where[0], where[1], uplinkLookup(li > 0 ? a[li + 1] : undefined), proxy.fromEnv(), url ? 0 : undefined).then(readable)
         .then((jpeg) => (av ? thumbRgba(jpeg, AV, AV) : poster ? thumbRgba(jpeg, PW, PH, 'cover') : thumbRgba(jpeg, W, H, url)));
 }
 

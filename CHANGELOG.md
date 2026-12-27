@@ -428,3 +428,14 @@ First version, forked from RideTube (app 0.7.4, jap-ridetube-d 0.5.15; its histo
 - Addons page: Add an addon is there with the Stremio account's addons on too; the account's are marked and are only
   moved, Kino's own can be removed.
 - The reasons for no stream are translated.
+
+## Kino 0.11.5, kn-kino-d 0.1.23, kn-tube-d 0.1.6: the picture on iDrive 8
+
+- iDrive 8: films and YouTube played with sound and "The picture needs the GPU renderer (mgu-render)" in the place of
+  the picture, while the renderer drew the app's pages. The player looked for a renderer that speaks mgu-render/1; on
+  iDrive 8 the kit speaks IterioDev's dialect with it, which has videos too. Tested against the kit's own renderer
+  client (kit/tools/test_kino_video8.js), not yet seen on a car.
+- iDrive 8: a play right after another could stay silent: the car was still closing the connection before and took the
+  new focus back with it. The focus is asked for again then, at once.
+- Posters that came as WebP (18 of the first 40 in Cinemeta's Popular movies) stayed empty: the picture helper read
+  JPEG only. It reads both now (libwebp's decoder, vendor/webp-wasm).

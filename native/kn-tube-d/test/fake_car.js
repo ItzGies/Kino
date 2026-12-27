@@ -37,6 +37,7 @@ function fakeCar(ways) {
         idOk: null,                 // (id, instance) => whether its list takes an item with this id (else: OK, the list stays empty)
         storeOk: null,              // (name, instance) => ... an item whose file is here
         listAfterStart: false,      // its list says 0/0 of an item it took until that plays (the first car did)
+        closeMs: 0,                 // (Kino) a release takes this long to close: a focus given meanwhile is taken back then
     }, ways || {});
     const calls = car.calls = [];
     const st = car.st = {};            // per instance
@@ -96,7 +97,7 @@ function fakeCar(ways) {
             getValue: async (n) => {
                 if (n === 'connectionState') return s.conn;
                 if (n === 'playerState') return s.playing ? 'PLAYER_STATE_PLAY' : 'PLAYER_STATE_STOP';
-                if (n === 'currentAudioFocus') return { token: s.token || '', clientId: s.clientId || '', clientName: s.token ? 'RideTube' : '', status: s.token ? 'HAS_FOCUS' : 'HAS_FOCUS' };
+                if (n === 'currentAudioFocus') return { token: s.token || s.lostTok || '', clientId: s.clientId || '', clientName: s.token ? 'RideTube' : '', status: s.lostTok ? 'LOST_FOCUS' : 'HAS_FOCUS' };
                 if (n === 'currentItemPosition') { const in1 = s.item && (!car.listAfterStart || s.playing) ? 1 : 0; return { position: in1, totalNumber: in1 }; }
                 if (n === 'autoPlayStatus') return s.autoplay;
                 throw new Error('Unknown method name \'get:' + n + '\'');
@@ -108,13 +109,19 @@ function fakeCar(ways) {
                     if (!car.clientOk(a.clientId)) return { dynMediaPlayerError: 'GENERAL_ERROR', token: '' };
                     if (!car.hbOk(a.timeOutHeartBeatTimer)) return { dynMediaPlayerError: 'BAD_ARGUMENT', token: '' };
                     if (car.nameOk && !car.nameOk(a.clientName, a.clientId)) return { dynMediaPlayerError: 'BAD_ARGUMENT', token: '' };
-                    s.token = 'TOK' + (++tokens); s.clientId = a.clientId; s.lists = 0;
+                    s.token = 'TOK' + (++tokens); s.clientId = a.clientId; s.lists = 0; s.lostTok = null;
                     tell();
+                    if (s.closing) return { dynMediaPlayerError: 'OK', token: s.token };
                     if (car.connectMs >= 0) setTimeout(() => { if (s.token) { s.conn = 'CS_CONNECTED'; emit(inst, 'connectionState', 'CS_CONNECTED'); } }, car.connectMs);
                     return { dynMediaPlayerError: 'OK', token: s.token };
                 }
                 if (m === 'setTime') { s.base = car.unit === 's' ? a.newTimeElapsed * 1000 : a.newTimeElapsed; s.t0 = Date.now(); return { entError: 'OK' }; }
                 if (a.token !== s.token || !s.token) return { dynMediaPlayerError: 'TOKEN_NOT_VALID' };
+                if (m === 'releaseAudioFocus' && car.closeMs) {
+                    halt(inst); s.token = null; s.conn = 'CS_DISCONNECTING'; s.item = null; s.closing = true; tell();
+                    setTimeout(() => { s.closing = false; s.conn = 'CS_DISCONNECTED'; s.lostTok = s.token; s.token = null; }, car.closeMs);
+                    return { dynMediaPlayerError: 'OK' };
+                }
                 if (m === 'releaseAudioFocus') { halt(inst); s.token = null; s.conn = 'CS_DISCONNECTED'; s.item = null; tell(); return { dynMediaPlayerError: 'OK' }; }
                 if (m === 'createPlaylist') {
                     if (!a.newPlaylist.length) { halt(inst); s.item = null; s.base = 0; return { dynMediaPlayerError: 'OK' }; }

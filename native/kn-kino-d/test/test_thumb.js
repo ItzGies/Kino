@@ -6,7 +6,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { execFileSync, spawnSync } = require('child_process');
-const { thumbRgba } = require('../thumb.js');
+const { thumbRgba, readable } = require('../thumb.js');
 
 const bin = (n) => ['/opt/homebrew/bin/' + n, '/usr/local/bin/' + n].find((p) => fs.existsSync(p)) || n;
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'thumb-'));
@@ -48,7 +48,22 @@ let r = cli(['bad']);
 assert.strictEqual(r.status, 1); assert.strictEqual(r.stdout.length, 0); assert.match(r.stderr.toString(), /^thumb: bad id\n$/);
 console.log('ok bad id');
 
-require('dns').lookup('i.ytimg.com', (e) => {
+// a WebP poster (many of Stremio's are): left half red, right half blue, 200x300
+const WEBP = Buffer.from('UklGRhQBAABXRUJQVlA4IAgBAADwFACdASrIACwBPm02mUkkIyKhIqgAgA2JZ27hdrERgAfgBsWPAPwgowH4AV3/uAABF1Y1h2DP0cPhCR9Jr5WPNqaeGvlY82pp4a+Vjzamnhr5WPNqaeGvlY82pp4a+Vjzamnhr5WPNqaeGvlY82pp4a+Vjzamnhr5WPNqaeGvlY82pp4a+Vjzamnhr5WPNqaeGvlY82pp4a+Vjzamnhr5WPNqaeGvlY82pp4a+VjwwAD+/3A9/I225PAH6zZyA/kB//HvmxaTh8Jya6wCZ7Hv5AHwFSuX/8gP88CFdTzUsu9utrBniTG+CThXEUDCCKBhBFAwgigYQRQMIIoGEEUDCCKBhA4AAAA=', 'base64');
+async function webps() {
+    const b = thumbRgba(await readable(WEBP), 200, 300, 'cover'), at = (x, y) => [].slice.call(b, (y * 200 + x) * 4, (y * 200 + x) * 4 + 4);
+    assert.strictEqual(b.length, 240000);
+    near(at(20, 150), [255, 0, 0, 255], 'webp left');
+    near(at(180, 150), [0, 0, 255, 255], 'webp right');
+    const huge = Buffer.from(WEBP); huge.writeUInt16LE(16383, 26); huge.writeUInt16LE(16383, 28);
+    await assert.rejects(readable(huge), /too big/);
+    await assert.rejects(readable(WEBP.slice(0, 40)), /webp/);
+    const j = Buffer.from([0xff, 0xd8, 0xff]);
+    assert.strictEqual(await readable(j), j, 'a JPEG goes on as it is');
+    console.log('ok webp');
+}
+webps().then(online, (e) => { console.error(e); process.exit(1); });
+function online() { require('dns').lookup('i.ytimg.com', (e) => {
     if (e) { console.log('skip online (offline)'); return done(); }
     r = cli(['dQw4w9WgXcQ', '--lease', path.join(tmp, 'none.json')]);
     assert.strictEqual(r.status, 0, r.stderr.toString());
@@ -58,5 +73,5 @@ require('dns').lookup('i.ytimg.com', (e) => {
     assert.strictEqual(r.status, 1); assert.strictEqual(r.stdout.length, 0); assert.match(r.stderr.toString(), /^thumb: http 404\n$/);
     console.log('ok online 404');
     done();
-});
+}); }
 function done() { fs.rmSync(tmp, { recursive: true, force: true }); console.log('test_thumb: all ok'); }
