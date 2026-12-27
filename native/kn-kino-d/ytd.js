@@ -27,7 +27,7 @@ const MEDIA_FILES = ['audio.m4a', 'index.bin', 'video.h264'];
 const VIDEO_DIR_MODE = 0o711;
 // thumb.rgba length -> [w, h]: 160x90 in caches from older proxies, 320x180 since 0.1.6
 const THUMB_SIZES = { 57600: [160, 90], 230400: [320, 180] };
-const VERSION = '0.1.25';   // component.json's (test_ytd.js checks): sent with a log report
+const VERSION = '0.1.26';   // component.json's (test_ytd.js checks): sent with a log report
 // the day this build was released (UTC), bumped with VERSION at each release (tools/release.py refuses one in the
 // future). A head unit clock before it is provably wrong: only then does TLS skip the certificate dates (certTime)
 const BUILT = '2026-12-27';
@@ -2950,7 +2950,9 @@ Daemon.prototype.play = async function (id, rect, fill, at, quality, skip, resto
         // never connect before the leftover sweep; a car without the services: the line that says so
         await withTimeout(this.ready, 10000, 'audio service').catch((e) => { throw this.audio.unsupported ? new Error(this.audio.unsupported) : e; });
         if (gen !== this.gen) return undefined;
-        if (headMs !== null && !this.fullReady) this.head = { ms: headMs };
+        // (Kino) a newer roll can be said in the same breath as the first one (onHeadMore): that one is the file now, and
+        // the first one's length over it made the film wait at its end for a roll that had already come
+        if (headMs !== null && !this.fullReady) this.head = { ms: Math.max(headMs, this.head ? this.head.ms : 0) };
         if (own.paused) { // paused while it started (a paused quality restart): no sound until resume starts it at ms
             if (this.restart === own) this.restart = null;
             this.paused = true;

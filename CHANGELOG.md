@@ -440,7 +440,7 @@ First version, forked from RideTube (app 0.7.4, jap-ridetube-d 0.5.15; its histo
 - Posters that came as WebP (18 of the first 40 in Cinemeta's Popular movies) stayed empty: the picture helper read
   JPEG only. It reads both now (libwebp's decoder, vendor/webp-wasm).
 
-## Kino 0.11.6, kn-kino-d 0.1.25: an episode stopped around Skip intro
+## Kino 0.11.6, kn-kino-d 0.1.26: an episode stopped around Skip intro
 
 - An episode played from its start could stop, the player then saying "Pick a video on Home or Search", often just
   after Skip intro. The service compares the episode's sound with earlier ones to learn where the intro is, and that
@@ -452,3 +452,5 @@ First version, forked from RideTube (app 0.7.4, jap-ridetube-d 0.5.15; its histo
 - A film waiting for its next piece of sound could wait for ever: the fetcher makes that piece once it knows the place,
   and nothing told it while waiting. Seen in the tests on a slow machine (their clock is 10x); unlikely on a car, which
   fetches much further ahead.
+- A film could stop for a moment (in the tests: for good) 7 s after its start: a second piece of sound that came
+  together with the first was forgotten.

@@ -306,6 +306,18 @@ async function main() {
         assert.ok(logs.some((l) => /^audio: roll at /.test(l)), 'switched to a newer roll while playing');
         assert.ok(!logs.some((l) => /fault|TypeError|ReferenceError/.test(l)), logs.filter((l) => /fault|Error/.test(l)).join('\n'));
     });
+    await t('a newer roll said together with the first one: its length is kept (the film waited for ever at the first one\'s end)', async () => {
+        c.clear();
+        const fv = d.fetchVideo;
+        d.fetchVideo = function () { return fv.apply(this, arguments).then((ms) => { this.onHeadMore(ms + 30000); return ms; }); };
+        try {
+            c.send({ cmd: 'play', id: movie.id, rect: '1280x720', quality: '720' });
+            await c.waitFor((x) => x.ev === 'state' && x.state === 'playing', 30000);
+            assert.ok(d.head === null || d.head.ms >= 38000, 'the newer one: ' + JSON.stringify(d.head));
+        } finally { delete d.fetchVideo; }
+        c.send({ cmd: 'stop' });
+        await c.waitFor((x) => x.ev === 'state' && x.state === 'idle');
+    });
     await t('a seek far ahead: the file again from there, the sound waits, then plays on from the new roll', async () => {
         c.clear();
         P.files.length = 0;
