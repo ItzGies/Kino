@@ -1008,6 +1008,9 @@ function install(Daemon, Account, h) {
     };
     const waitFull = P.waitFull;
     P.waitFull = async function (ms) {
+        // the fetcher makes the next roll once it is told the place; while waiting no tick tells it, and the last one told
+        // can be up to a second old (with the test's 10x clock 10 s: it waited for ever, 1 in some CI runs)
+        this.feedPos(ms, true);
         const r = await waitFull.call(this, ms);
         // a roll that already holds the place (it came while the player still had the older one): on at once
         if (this.headWait && this.head && this.head.ms > (this.headPlaying || 0)) this.onHeadMore(this.head.ms);
