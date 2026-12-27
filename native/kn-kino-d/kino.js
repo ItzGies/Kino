@@ -484,12 +484,12 @@ Kino.prototype.streams = async function (e, height, pref) {
     out.langs = Object.keys(n).sort((a, b) => n[b] - n[a]);
     return out;
 };
-// what the player says when a title has no stream (why: streams()'s)
+// what the player says when a title has no stream (why: streams()'s); the app translates these (main.js errorText)
 function noStreamMsg(w) {
     if (!w || !w.asked) return 'No stream addon for this title: add one on the Addons page, with the link on your phone';
-    if (w.failed === w.asked) return 'The stream addons did not answer (' + (/ENOTFOUND|EAI_AGAIN|ENETUNREACH|EHOSTUNREACH/.test(w.msg) ? 'no internet yet' : w.msg) + '): try again in a moment';
+    if (w.failed === w.asked) return /ENOTFOUND|EAI_AGAIN|ENETUNREACH|EHOSTUNREACH/.test(w.msg) ? 'No internet yet: try again in a moment' : 'The stream addons did not answer (' + w.msg + ')';
     if (!w.found) return 'The stream addons have nothing for this title';
-    if (w.torrents === w.found) return w.found + ' streams found, but only torrents: the car needs an addon with direct links (a debrid service)';
+    if (w.torrents === w.found) return w.found + ' streams found, but only torrents: the car needs direct links';
     return w.found + ' streams found, none the car can play: it needs direct links, H.264 up to 1080p';
 }
 // Up next: the next episode's streams asked while this one plays (kept STREAMS_MS), so it starts without that wait
@@ -518,7 +518,7 @@ Kino.prototype.subtitles = async function (e, hl) {
 Kino.prototype.sendAddons = async function () {
     await this.manifests();
     return this.d.emit({ ev: 'addons', stremio: !!(this.stremio && this.stremio.authKey && this.stremio.useAddons), items: this.addons.map((a) => ({ url: a.url.replace(/\/[^/]{20,}\/manifest\.json/, '/\u2026/manifest.json'),
-        name: a.manifest ? str(a.manifest.name, 60) : '?', id: a.manifest ? str(a.manifest.id, 80) : '', ok: !!a.manifest,
+        acct: !!a.acct, name: a.manifest ? str(a.manifest.name, 60) : '?', id: a.manifest ? str(a.manifest.id, 80) : '', ok: !!a.manifest,
         resources: a.manifest && Array.isArray(a.manifest.resources) ? a.manifest.resources.map((r) => (typeof r === 'string' ? r : r && r.name)).filter(Boolean) : [] })) });
 };
 Kino.prototype.addAddon = async function (u) {

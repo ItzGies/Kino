@@ -417,3 +417,14 @@ First version, forked from RideTube (app 0.7.4, jap-ridetube-d 0.5.15; its histo
 - Diagnostics names the addons and which give streams.
 - The Live sound test's second round on the car: the player reads about 8 to 9 MB ahead, a number of bytes. AAC in
   32 kB slots: 6.0 s ahead, filled 10 s ahead it played 45 s with no gap. Live TV uses that one.
+
+## Kino 0.11.4, kn-kino-d 0.1.22, kn-tube-d 0.1.5: the phone page on iDrive 8
+
+- On an iDrive 8 car the phone page did not start: "the control socket is open to every app". The services looked for
+  the app as `kn_kino` (it is `kn_kino8` there), or not at all, so they never locked their socket to it. applock.js (the
+  same file in both) tries the registry's uid: the app must come back through the locked socket within 20 s, else the
+  socket is opened again and nothing is lost but the phone page. A proven uid is kept in state/app-uid8.json.
+- Diagnostics: a "Phone page" line (whether it can start, the networks with an address).
+- Addons page: Add an addon is there with the Stremio account's addons on too; the account's are marked and are only
+  moved, Kino's own can be removed.
+- The reasons for no stream are translated.

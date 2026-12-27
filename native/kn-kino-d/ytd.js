@@ -27,10 +27,10 @@ const MEDIA_FILES = ['audio.m4a', 'index.bin', 'video.h264'];
 const VIDEO_DIR_MODE = 0o711;
 // thumb.rgba length -> [w, h]: 160x90 in caches from older proxies, 320x180 since 0.1.6
 const THUMB_SIZES = { 57600: [160, 90], 230400: [320, 180] };
-const VERSION = '0.1.21';   // component.json's (test_ytd.js checks): sent with a log report
+const VERSION = '0.1.22';   // component.json's (test_ytd.js checks): sent with a log report
 // the day this build was released (UTC), bumped with VERSION at each release (tools/release.py refuses one in the
 // future). A head unit clock before it is provably wrong: only then does TLS skip the certificate dates (certTime)
-const BUILT = '2026-12-25';
+const BUILT = '2026-12-27';
 // what `hello` says this build answers for real. The frozen names: health, related, hist (feed hist|liked), ytdlp,
 // remote, proxy, stream, download (library, download, remove, auto_download). A package adds its name here (through the integrator) once its command works
 const CAPS = ['related', 'hist', 'health', 'remote', 'ytdlp', 'download', 'proxy', 'loop', 'comments', 'summary', 'ask', 'subs', 'subs_toggle'];
@@ -1673,7 +1673,7 @@ Daemon.prototype.listen = function () {
 // not an app's: an integer (or all-digit string) inside MainApp's app uid ranges (unchecked while those are unknown),
 // never the fetch uid
 Daemon.prototype.appUid = function () {
-    const f = path.join(this.opts.oapRoot, 'oap_12201', 'data', 'apps', 'kn_kino.json');
+    const f = path.join(this.opts.oapRoot, 'oap_12201', 'data', 'apps', this.appFile());
     const e = this.regOk(f) ? readJson(f) : null;
     const v = e && e.userId;
     const u = typeof v === 'number' || typeof v === 'string' && /^\d+$/.test(v) ? Number(v) : NaN;
@@ -1716,7 +1716,7 @@ Daemon.prototype.knownAppUid = function () {
 // true when MainApp's apps folder lists fine and has no kn_kino.json (a read error is not a removal)
 Daemon.prototype.appRemoved = function () {
     const d = path.join(this.opts.oapRoot, 'oap_12201', 'data', 'apps');
-    try { return this.regOk(d) && fs.readdirSync(d).indexOf('kn_kino.json') < 0; }
+    try { return this.regOk(d) && fs.readdirSync(d).indexOf(this.appFile()) < 0; }
     catch (e) { return false; }
 };
 // every app can write /var/opt/public/oap (group mgu_persist), so one could rename oap_12201 and plant its own
@@ -2720,6 +2720,7 @@ Daemon.prototype.diagLines = async function () {
     out.push('Kino movie service ' + VERSION + ' (built ' + BUILT + ') | Node ' + process.version + ' | up ' + Math.round(process.uptime()) + ' s' +
         ' | head unit: ' + (fs.existsSync('/usr/lib/oap-mainapp21') ? 'iDrive 8' : 'iDrive 7'));
     { const u = this.usageOf().event(); out.push('Data downloaded: ' + usage.human(u.bytes) + ' this month (' + u.month + '), ' + usage.human(u.trip) + ' since the service started'); }
+    out.push(this.phoneDiag());
     if (this.kino) out.push(this.kino.diag());
     if (this.kino && this.kino.stremio) out.push(this.kino.stremio.diag());
     out.push('# Now');
@@ -3891,6 +3892,7 @@ Daemon.prototype.close = async function () {
 
 // Kino: the Stremio layer and the rolling audio (kino.js)
 require('./kino.js').install(Daemon, Account, { clockBehind: clockBehind, VERSION: VERSION, qualityHeight: qualityHeight, readJson: readJson, mkdirp: mkdirp, ID8: ID8 });
+require('./applock.js').install(Daemon, () => ID8);
 require('./livetest.js').install(Daemon, { mkdirp: mkdirp, ID8: ID8 });   // (after kino.js: it wraps its play)
 
 module.exports = { BUILT: BUILT, ramMount: ramMount, nextPageToken: nextPageToken, clockBehind: clockBehind, qualityHeight: qualityHeight, channelTiles: channelTiles, playlistTiles: playlistTiles, playlistTitle: playlistTitle, addToPlaylistItems: addToPlaylistItems, Daemon: Daemon, Audio: Audio, Account: Account, feedItems: feedItems, isPlayable: isPlayable, redactLog: redactLog, VERSION: VERSION, CAPS: CAPS, REPORT_URL: REPORT_URL, feedShelves: feedShelves, ytRequest: ytRequest, uplinkLookup: uplinkLookup, pickFetchUid: pickFetchUid, pickUid: pickUid, fetchRequest: fetchRequest, listCache: listCache, pruneCache: pruneCache, isReady: isReady, readFetchFile: readFetchFile };

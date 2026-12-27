@@ -20,7 +20,7 @@ const proxy = require('./proxy.js');
 const usage = require('./usage.js');   // Kino 0.10: the data this service downloaded (the app's data meter); kn-kino-d's file
 
 // this service's version (component.json's: test_ytd.js checks they agree), told to the app with the diagnostics
-const VERSION = '0.1.4';   // component.json's; from ItzGies/iDrive8-RideTube's jap-ridetube-d 8.1.0 (its own numbers)
+const VERSION = '0.1.5';   // component.json's; from ItzGies/iDrive8-RideTube's jap-ridetube-d 8.1.0 (its own numbers)
 const ID_RE = /^[A-Za-z0-9_-]{11}$/;
 const isVid = (id) => typeof id === 'string' && ID_RE.test(id);   // (String(['x...']) would pass ID_RE, then break path.join)
 // the audio route on iDrive 7 (measured on the car); state/audio.json overrides them (see Audio.init)
@@ -3143,7 +3143,7 @@ Daemon.prototype.listen = function () {
 // not an app's: an integer (or all-digit string) inside MainApp's app uid ranges (unchecked while those are unknown),
 // never the fetch uid
 Daemon.prototype.appUid = function () {
-    const f = path.join(this.opts.oapRoot, 'oap_12201', 'data', 'apps', 'kn_kino.json');
+    const f = path.join(this.opts.oapRoot, 'oap_12201', 'data', 'apps', this.appFile());
     const e = this.regOk(f) ? readJson(f) : null;
     const v = e && e.userId;
     const u = typeof v === 'number' || typeof v === 'string' && /^\d+$/.test(v) ? Number(v) : NaN;
@@ -3155,9 +3155,7 @@ Daemon.prototype.okAppUid = function (u) {
 };
 // the last good app uid, kept in state/app-uid.json (root's): a failed registry read keeps it, a restart too
 Daemon.prototype.knownAppUid = function () {
-    // iDrive 8: the socket stays as the service confirmed there has it (0660 root:tm_oap_app). The app has another id
-    // there (kn_kino8) and MainApp-21's registry has not been read on a car: a wrong uid would lock the app out.
-    if (this.opts.id8) return null;
+    // (iDrive 8: applock.js tries this uid before it is kept)
     const f = path.join(this.opts.stateDir, 'app-uid.json');
     if (this.lastAppUid === undefined) {
         const k = Number((readJson(f) || {}).uid);
@@ -3189,7 +3187,7 @@ Daemon.prototype.knownAppUid = function () {
 // true when MainApp's apps folder lists fine and has no jap_ridetube.json (a read error is not a removal)
 Daemon.prototype.appRemoved = function () {
     const d = path.join(this.opts.oapRoot, 'oap_12201', 'data', 'apps');
-    try { return this.regOk(d) && fs.readdirSync(d).indexOf('kn_kino.json') < 0; }
+    try { return this.regOk(d) && fs.readdirSync(d).indexOf(this.appFile()) < 0; }
     catch (e) { return false; }
 };
 // every app can write /var/opt/public/oap (group mgu_persist), so one could rename oap_12201 and plant its own
@@ -4905,6 +4903,7 @@ Daemon.prototype.close = async function () {
     if (this.server) this.server.close();
 };
 
+require('./applock.js').install(Daemon, (d) => d.opts.id8 === true);
 module.exports = { describeIface: describeIface, carMedia: carMedia, audioInventory: audioInventory, someipPolicies: someipPolicies, BUILT: BUILT, ramMount: ramMount, nextPageToken: nextPageToken, clockBehind: clockBehind, qualityHeight: qualityHeight, channelTiles: channelTiles, playlistTiles: playlistTiles, playlistTitle: playlistTitle, addToPlaylistItems: addToPlaylistItems, Daemon: Daemon, Audio: Audio, Account: Account, feedItems: feedItems, isPlayable: isPlayable, redactLog: redactLog, VERSION: VERSION, CAPS: CAPS, REPORT_URL: REPORT_URL, feedShelves: feedShelves, ytRequest: ytRequest, uplinkLookup: uplinkLookup, pickFetchUid: pickFetchUid, pickUid: pickUid, fetchRequest: fetchRequest, listCache: listCache, pruneCache: pruneCache, isReady: isReady };
 
 // the head unit's date (YYYY-MM-DD) when its clock is provably wrong (before BUILT), else null. A clock ahead of real

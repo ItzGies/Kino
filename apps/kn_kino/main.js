@@ -63,6 +63,17 @@ function whole(key, values) {
     const s = Object.prototype.hasOwnProperty.call(dict, key) ? translate(key) : key;
     return values ? s.replace(/\{(\w+)\}/g, (_, name) => String(values[name])) : s;
 }
+// the movie service's reasons for no stream (kino.js noStreamMsg), with their number or cause; anything else as it is
+function errorText(s) {
+    const m = /^(\d+) streams found|did not answer \((.*)\)$/.exec(s), n = m && { count: m[1] || m[2] };
+    if (/^No stream addon for/.test(s)) return whole('No stream addon for this title: add one on the Addons page, with the link on your phone');
+    if (/^No internet yet/.test(s)) return whole('No internet yet: try again in a moment');
+    if (/^The stream addons have nothing/.test(s)) return whole('The stream addons have nothing for this title');
+    if (n && /^The stream addons did not/.test(s)) return whole('The stream addons did not answer ({count})', n);
+    if (n && /only torrents/.test(s)) return whole('{count} streams found, but only torrents: the car needs direct links', n);
+    if (n && /none the car/.test(s)) return whole('{count} streams found, none the car can play: it needs direct links, H.264 up to 1080p', n);
+    return whole(s);
+}
 // "{count} video" / "{count} videos" for n: the catalog's plural row (one form per plural rule: Russian has three),
 // else the English form as before (through tr: translate, or whole for a page that never mixes)
 function count(n, one, other, tr) {
@@ -404,7 +415,7 @@ mgu.run({
             let s;
             if (!model.connected) s = translate('The Kino service (kn-kino-d) is not running');
             else if (model.searchError) s = translate('Search: ') + whole(model.searchError);
-            else if (model.error) s = translate('Error: ') + whole(model.error);
+            else if (model.error) s = translate('Error: ') + errorText(model.error);
             else if (model.active()) s = (model.state === 'preparing' ? message('Preparing {percent} %: ', { percent: Math.round(model.pct) }) : model.state === 'paused' ? translate('Paused: ') : translate('Playing: ')) + model.title;
             else s = translate('Search, or pick a recent search below');
             if (model.connected && model.clock) s = whole('Wrong clock ({date}): security reduced', { date: model.clock }) + ' · ' + s;
@@ -1583,21 +1594,18 @@ mgu.run({
             const PIECE = (c2, x, y, c) => { c2.roundRect(x - 30, y - 22, 60, 56, 8, c); c2.circle(x, y - 26, 13, c); c2.circle(x + 32, y + 6, 13, c); };
             const items = a.items.map((x, i) => {
                 const armed = addonArmed && addonArmed.i === i && Date.now() < addonArmed.until;
-                return { id: '::addon' + i, title: x.name, sub: armed ? translate('Press again to remove') : x.ok ? x.resources.join(', ') : translate('Not reachable'), glyph: PIECE,
+                return { id: '::addon' + i, title: x.name, sub: armed ? translate('Press again to remove') : (x.acct ? 'Stremio · ' : '') + (x.ok ? x.resources.join(', ') : translate('Not reachable')), glyph: PIECE,
                     act: () => {
                         if (armed) { addonArmed = null; model.removeAddon(i); return; }
                         if (i > 0) model.moveAddon(i, -1);
+                        if (x.acct) { dirty = true; return; }   // (the account's: moved here, removed in Stremio)
                         addonArmed = { i: i > 0 ? i - 1 : i, until: Date.now() + 5000 };
                         dirty = true;
                     } };
             });
             const add = { id: '::addon-add', title: translate('Add an addon'), sub: translate('Paste its link on the phone page'), glyph: KEYS, act: () => { show('remote'); if (!remote.state.on) remote.toggle(); } };
-            const st = model.can('stremio') ? { id: '::stremio', title: 'Stremio', sub: a.stremio ? translate('These come from your Stremio account') : model.stremio && model.stremio.state === 'signed_in' ? translate('Linked: Continue watching syncs') : translate('Link your account: Continue watching and addons'),
+            const st = model.can('stremio') ? { id: '::stremio', title: 'Stremio', sub: a.stremio ? translate('Your account\'s addons are in this list too') : model.stremio && model.stremio.state === 'signed_in' ? translate('Linked: Continue watching syncs') : translate('Link your account: Continue watching and addons'),
                 glyph: (c2, x, y, c) => { c2.roundRect(x - 26, y - 26, 52, 52, 12, c); tri(c2, x + 3, y, 20, C.bg); }, act: openStremio } : null;
-            if (a.stremio) {   // (the account's list: changed in Stremio, not here)
-                drawPage(cv, [{ title: translate('Addons'), sub: translate('From your Stremio account: change them in Stremio'), items: [st].concat(a.items.map((x, i) => Object.assign({}, items[i], { act: () => {} }))), chan: true, grid: true }]);
-                return undefined;
-            }
             drawPage(cv, [{ title: translate('Addons'), sub: translate('Asked in this order: a press moves one up, a second press removes it'), items: items.concat(model.can('remote') ? [add] : []).concat(st ? [st] : []), chan: true, grid: true }]);
             return undefined;
         };
@@ -2197,7 +2205,7 @@ mgu.run({
                 if (p > 0) cv.arc(cx, cy - 20, 44, 52, 0, p * 3.6, C.red, { round: true });
                 cv.text(Math.round(p) + '%', cx, cy - 10, 30, '#ffffff', { literal: true, font: 'bold', align: 'center' });
                 cv.text(prepText(), cx, cy + 82, 26, '#dddddd', { literal: true, align: 'center' });
-            } else if (model.state === 'error') mid = translate('Error: ') + (model.error ? whole(model.error) : translate('playback stopped'));
+            } else if (model.state === 'error') mid = translate('Error: ') + (model.error ? errorText(model.error) : translate('playback stopped'));
             else if (!model.active()) mid = model.state === 'ended' ? translate('Finished') : translate('Pick a video on Home or Search');
             else if (noVideo()) mid = translate('Video stops while driving - the sound plays on');
             else if (!cv.place || !gpu()) mid = translate('The picture needs the GPU renderer (mgu-render) - the sound plays');
@@ -2337,7 +2345,7 @@ mgu.run({
                 cv.roundRect(x0, SH - 96, w2, 64, 32, wn ? '#4a3a10' : '#1f3d1f');
                 cv.text(tt, x0 + 30, SH - 54, 26, wn ? '#ffd27a' : '#7ee07e', LIT);
             }
-            if (model.state === 'error') cv.text(fit(cv, translate('Error: ') + (model.error ? whole(model.error) : translate('playback stopped')), 28, bw, LIT), x0, SH - 54, 28, '#ff6b6b', LIT);
+            if (model.state === 'error') cv.text(fit(cv, translate('Error: ') + (model.error ? errorText(model.error) : translate('playback stopped')), 28, bw, LIT), x0, SH - 54, 28, '#ff6b6b', LIT);
             if (barT) barT();
         }
         let removeArmed = null;   // {id, t}: the player's Downloaded pressed once (ov:dl)
@@ -2447,7 +2455,7 @@ mgu.run({
             // middle: -10 s, play / pause, +10 s (held: previous / next); preparing: the ring with the percentage
             let mid = null;
             if (!model.connected) mid = OFF;
-            else if (model.state === 'error') mid = translate('Error: ') + (model.error ? whole(model.error) : translate('playback stopped'));
+            else if (model.state === 'error') mid = translate('Error: ') + (model.error ? errorText(model.error) : translate('playback stopped'));
             const up = upNext;
             if (up) {
                 mid = message('Up next in {seconds} s: {title}', { seconds: Math.max(1, Math.ceil((nextAt - Date.now()) / 1000)), title: up.title || up.id });

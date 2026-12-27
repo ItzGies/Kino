@@ -479,6 +479,60 @@ async function main() {
         c.send({ cmd: 'diag' });
         assert.ok((await c.waitFor((x) => x.ev === 'diag', 10000)).lines.some((l) => /^Addons: Test catalog, Test streams \(streams\)$/.test(l)));
     });
+    await t('ctl.sock: iDrive 8 locks it to kn_kino8 once the app came back through it, opens it again when it does not; iDrive 7 as ever', async () => {
+        const mk = (o) => {
+            const x = Object.create(d.constructor.prototype);
+            const root = fs.mkdtempSync(path.join(tmp, 'lock')), logs2 = [];
+            const apps = path.join(root, 'oap_12201', 'data', 'apps');
+            fs.mkdirSync(apps, { recursive: true });
+            fs.mkdirSync(path.join(root, 'state'));
+            Object.assign(x, { opts: Object.assign({}, d.opts, { oapRoot: root, mgrUid: process.getuid(), stateDir: path.join(root, 'state'), sock: path.join(root, 's'), lockTryMs: 100 }, o), log: (m) => logs2.push(m), logs2: logs2, server: { listening: true }, client: null, cur: null, apps: apps, fetchUid: null, webUid: null, ranges: { ranges: [{ min: 20000, max: 29999 }], own: [] } });
+            fs.writeFileSync(x.opts.sock, '');
+            fs.writeFileSync(path.join(apps, 'kn_kino.json'), JSON.stringify({ userId: 20001 }));
+            fs.writeFileSync(path.join(apps, 'kn_kino8.json'), JSON.stringify({ userId: 20008 }));
+            return x;
+        };
+        const chown = fs.chownSync;
+        fs.chownSync = () => undefined;
+        try {
+            const client = (x) => ({ destroy: () => { x.client = null; } });
+            const x = mk();
+            x.lockSocket();
+            if (!CAR8) { assert.strictEqual(x.sockUid, 20001); return; }
+            assert.ok(x.sockShared(), 'no app yet: not tried');
+            x.client = client(x); x.cur = 'film';
+            x.lockSocket();
+            assert.ok(x.sockShared(), 'not while something plays');
+            x.cur = null;
+            x.lockSocket();
+            assert.deepStrictEqual([x.sockUid, x.client], [20008, null], 'locked, the app dropped');
+            x.client = client(x);
+            x.lockSocket();
+            assert.ok(x.client && x.sockUid === 20008);
+            assert.strictEqual(JSON.parse(fs.readFileSync(path.join(x.opts.stateDir, 'app-uid8.json'), 'utf8')).uid, 20008);
+            assert.ok(/^Phone page: can start/.test(x.phoneDiag()));
+            // the next start: locked at once; the app gone from the registry: root only
+            const y = mk({ stateDir: x.opts.stateDir });
+            y.lockSocket();
+            assert.strictEqual(y.sockUid, 20008);
+            fs.unlinkSync(path.join(y.apps, 'kn_kino8.json'));
+            y.lockSocket();
+            assert.strictEqual(y.sockUid, 0);
+            // a uid that is not the app's: it does not come back, so the socket opens again and is not tried twice
+            const z = mk();
+            z.lockSocket();
+            z.client = client(z);
+            z.lockSocket();
+            assert.strictEqual(z.sockUid, 20008);
+            await sleep(150);
+            z.lockSocket();
+            assert.ok(z.sockShared() && (fs.statSync(z.opts.sock).mode & 0o777) === 0o660);
+            z.client = client(z);
+            z.lockSocket();
+            assert.ok(z.sockShared() && z.client);
+            assert.ok(/cannot start.*uid 20008 was not the app/.test(z.phoneDiag()));
+        } finally { fs.chownSync = chown; }
+    });
     await t('the clock wrong: kinofetch.py request answers as the usual helper does', async () => {
         const run = (q) => new Promise((resolve) => { const p = cp.spawn(PY, ['-I', path.join(__dirname, '..', 'kinofetch.py'), 'request', '--no-cert-time', '--cache-dir', tmp, '--lease', path.join(tmp, 'none')]); let o = ''; p.stdout.on('data', (b) => { o += b; }); p.on('close', () => resolve(JSON.parse(o))); p.stdin.end(JSON.stringify(q)); });
         const base = 'http://127.0.0.1:' + port;
