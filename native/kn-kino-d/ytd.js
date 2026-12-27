@@ -27,7 +27,7 @@ const MEDIA_FILES = ['audio.m4a', 'index.bin', 'video.h264'];
 const VIDEO_DIR_MODE = 0o711;
 // thumb.rgba length -> [w, h]: 160x90 in caches from older proxies, 320x180 since 0.1.6
 const THUMB_SIZES = { 57600: [160, 90], 230400: [320, 180] };
-const VERSION = '0.1.23';   // component.json's (test_ytd.js checks): sent with a log report
+const VERSION = '0.1.24';   // component.json's (test_ytd.js checks): sent with a log report
 // the day this build was released (UTC), bumped with VERSION at each release (tools/release.py refuses one in the
 // future). A head unit clock before it is provably wrong: only then does TLS skip the certificate dates (certTime)
 const BUILT = '2026-12-27';
@@ -3157,7 +3157,8 @@ Daemon.prototype.fetchVideo = function (id, dir, how, at) {
             } else if (m.ev === 'bytes') {
                 this.usageAdd(m.n);
             } else if (m.ev === 'fp') {   // (Kino: Skip intro - the sound's fingerprint grew: kino.js)
-                if (this.kinoFp) this.kinoFp(id, c, m);
+                // (an extra: whatever goes wrong there never stops the episode, as a missing helper did until 0.1.23)
+                try { if (this.kinoFp) this.kinoFp(id, c, m); } catch (x) { this.log('kino: intro: ' + (x && x.stack || x)); }
             } else if (m.ev === 'net') {
                 this.log('fetch ' + id + ': ' + (m.ok ? 'the link is back after ' + m.tries + ' tries' : 'no link (' + m.msg + '), trying again'));
             } else if (m.ev === 'meta') {
@@ -3891,7 +3892,7 @@ Daemon.prototype.close = async function () {
 };
 
 // Kino: the Stremio layer and the rolling audio (kino.js)
-require('./kino.js').install(Daemon, Account, { clockBehind: clockBehind, VERSION: VERSION, qualityHeight: qualityHeight, readJson: readJson, mkdirp: mkdirp, ID8: ID8 });
+require('./kino.js').install(Daemon, Account, { clockBehind: clockBehind, VERSION: VERSION, qualityHeight: qualityHeight, readJson: readJson, readFetchFile: readFetchFile, mkdirp: mkdirp, ID8: ID8 });
 require('./applock.js').install(Daemon, () => ID8);
 require('./livetest.js').install(Daemon, { mkdirp: mkdirp, ID8: ID8 });   // (after kino.js: it wraps its play)
 

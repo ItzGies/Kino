@@ -9,13 +9,13 @@ accounts). This file can be deleted once its content has moved into the other do
 
 ## Where things stand (27 December 2026)
 
-- On main: app 0.11.5, kn-kino-d 0.1.23, kn-tube-d 0.1.6, kn-ffmpeg 6.1.4, installed from the MGU Store as a repo tree
+- On main: app 0.11.6, kn-kino-d 0.1.24, kn-tube-d 0.1.6, kn-ffmpeg 6.1.4, installed from the MGU Store as a repo tree
   (`ItzGies/Kino`, branch `main`). CI (`.github/workflows/prebuilt.yml`) builds the programs, runs every test and
   commits them. Work goes to `main`; as few branches as possible.
 - Confirmed on the iDrive 7 car: everything up to 0.11.0 (movies, YouTube mode, Stremio sync, Skip intro).
 - iDrive 8 (`kn_kino8`), on a friend's car with 0.11.3 (27 Dec 2026): the app draws, films and YouTube have sound
-  through DynamicMediaPlayerTempMedia. No picture and no phone page there; fixed in 0.11.5 and 0.11.4, neither yet
-  seen on that car.
+  through DynamicMediaPlayerTempMedia. No picture and no phone page there; fixed in 0.11.5 (the user: "seems to
+  work", 27 Dec) and 0.11.4 (not yet confirmed).
 - In progress: **Live TV**, iDrive 7 only for now, channels from Stremio addons. The sound first: BMW's
   player takes a file that is filled while it plays but reads about 7 MB ahead, so the Live sound test (Settings >
   Diagnostics; CHANGELOG 0.11.2) looks for a file with enough bytes a second to make that short. Then: HLS in kn-ffmpeg and a live

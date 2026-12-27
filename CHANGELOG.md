@@ -439,3 +439,13 @@ First version, forked from RideTube (app 0.7.4, jap-ridetube-d 0.5.15; its histo
   new focus back with it. The focus is asked for again then, at once.
 - Posters that came as WebP (18 of the first 40 in Cinemeta's Popular movies) stayed empty: the picture helper read
   JPEG only. It reads both now (libwebp's decoder, vendor/webp-wasm).
+
+## Kino 0.11.6, kn-kino-d 0.1.24: an episode stopped around Skip intro
+
+- An episode played from its start could stop, the player then saying "Pick a video on Home or Search", often just
+  after Skip intro. The service compares the episode's sound with earlier ones to learn where the intro is, and that
+  code called a helper it was never given: an internal error, which stops what plays. It has it now, and an error in
+  that code can no longer stop an episode.
+- For the same reason no intro was ever learned from the sound (only files with named chapters had the button). It is
+  now: from the second episode of a series that is played from its start.
+- Tested through the whole service with two episodes that share their music (test_kino.js), for both cars.

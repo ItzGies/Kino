@@ -40,6 +40,14 @@ cp.execFileSync(FF, ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc2=size=64
     '-t', '100', '-c:v', 'libx264', '-preset', 'veryfast', '-bf', '3', '-x264-params', 'b-pyramid=normal', '-g', '48', '-pix_fmt', 'yuv420p', '-c:a', 'ac3', '-b:a', '192k', path.join(media, 'movie.mkv')]);
 cp.execFileSync(FF, ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc2=size=640x360:rate=24', '-t', '4', '-c:v', 'libx264', '-pix_fmt', 'yuv444p', '-an', path.join(media, 'bad.mkv')]);
 
+// two episodes of 170 s with the same 40 s of music, at 20 s and at 45 s (Skip intro)
+[['ep1', 1, 20], ['ep2', 2, 45]].forEach((x) => {
+    const own = (d, k) => ['-f', 'lavfi', '-i', 'aevalsrc=0.3*sin(2*PI*(' + (300 + 150 * k) + '+80*sin(t*0.' + (k + 3) + '))*t)+0.06*random(' + k + '):d=' + d + ':s=48000'];
+    cp.execFileSync(FF, ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc2=size=320x180:rate=24:d=170'].concat(own(x[2], x[1]),
+        ['-f', 'lavfi', '-i', 'aevalsrc=0.35*sin(2*PI*(220+55*floor(mod(t*2\\,8)))*t)+0.2*sin(2*PI*880*t)*lt(mod(t\\,1)\\,0.3)+0.1*sin(2*PI*(110+20*floor(mod(t\\,5)))*t):d=40:s=48000'],
+        ['-f', 'lavfi', '-i', 'aevalsrc=0.25*sin(2*PI*(' + (200 + 900 * (x[1] % 2)) + '+120*sin(t*0.' + (x[1] + 1) + '))*t)*lt(mod(t\\,' + (x[1] + 2) + ')\\,1.3)+0.06*random(' + (x[1] + 9) + '):d=' + (130 - x[2]) + ':s=48000'], ['-filter_complex', '[1][2][3]concat=n=3:v=0:a=1[a]', '-map', '0:v', '-map', '[a]', '-c:v', 'libx264', '-preset', 'veryfast', '-g', '48', '-pix_fmt', 'yuv420p', '-c:a', 'ac3', path.join(media, x[0] + '.mkv')]));
+});
+
 // ---- fake addons + media, one local server: /a/... a catalog+meta addon, /s/... a stream addon, /m/<file> with Range
 let port = 0, streamAsks = 0, catalogAsks = 0;
 const metas = {
@@ -87,7 +95,8 @@ const server = http.createServer((req, res) => {
         if (streamMode === 'down') { res.writeHead(503); return res.end(); }
         if (streamMode === 'none') return json({ streams: [] });
         if (streamMode === 'torrents') return json({ streams: [{ name: 'T', title: 'Test.720p.x264', infoHash: 'ab' }, { name: 'T', title: 'Test.1080p.x264', infoHash: 'cd' }] });
-        const m = 'http://127.0.0.1:' + port + '/m/';
+        const m = 'http://127.0.0.1:' + port + '/m/', epn = streamMode === 'intro' && /tt0000002(?::|%3A)1(?::|%3A)([12])\.json$/i.exec(u);
+        if (epn) return json({ streams: [{ name: 'Test 720p', title: 'Test.Show.720p.x264.mkv', url: m + 'ep' + epn[1] + '.mkv' }] });
         return json({ streams: [
             { name: 'Test 4K', title: 'Test.Movie.2160p.HDR.HEVC.mkv', url: m + 'movie.mkv' },
             { name: 'Test 1080p', title: 'Test.Movie.1080p.BluRay.x264.mkv', url: m + 'bad.mkv' },
@@ -717,6 +726,31 @@ async function main() {
         c.send({ cmd: 'live_test' });
         await c.waitFor((x) => x.ev === 'diag' && x.lines.some((s) => /NOT FINISHED - stopped by hand/.test(s)), 10000);
         assert.ok(!conns.length);
+    });
+    await t('Skip intro: episodes play from their start to the end while the sound is compared (0.1.23: stopped, idle); the second one\'s intro is said, a skip past it plays on', async () => {
+        streamMode = 'intro';
+        const ks = d.kinoInit().keys, eps = ['tt0000002:1:1', 'tt0000002:1:2'].map((v) => Object.keys(ks).find((k) => ks[k].t === 'ep' && ks[k].sid === v));
+        assert.ok(eps[0] && eps[1]);
+        const over = (x) => x.ev === 'state' && ['idle', 'ended', 'error'].indexOf(x.state) >= 0;
+        const from = logs.length;
+        try {
+            for (let i = 0; i < 2; i++) {
+                c.clear();
+                c.send({ cmd: 'play', id: eps[i], rect: '1280x720', quality: '720' });
+                await c.waitFor((x) => x.ev === 'state' && x.state === 'playing', 30000);
+                if (i === 1) {
+                    const it = await c.waitFor((x) => x.ev === 'intro' || over(x), 30000);
+                    assert.strictEqual(it.ev, 'intro', JSON.stringify(it));
+                    assert.ok(it.id === eps[1] && Math.abs(it.from - 45) <= 3 && Math.abs(it.to - 85) <= 3, JSON.stringify(it));
+                    c.send({ cmd: 'seek', ms: Math.max(d.elapsed + 1000, it.to * 1000) });
+                }
+                const st = await c.waitFor(over, 60000);
+                assert.strictEqual(st.state, 'ended', JSON.stringify(st));
+                await sleep(300);
+            }
+        } finally { streamMode = ''; c.send({ cmd: 'stop' }); await sleep(300); }
+        const l = logs.slice(from);
+        assert.ok(!l.some((x) => /fault|TypeError|ReferenceError/.test(x)), l.filter((x) => /fault|Error/.test(x)).join('\n'));
     });
     await t('unit: ranking, BAD_RE, subtitles parser, offers', async () => {
         const s = (name, title, extra) => Object.assign({ name: name, title: title, url: 'https://x/y' }, extra || {});
