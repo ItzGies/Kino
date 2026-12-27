@@ -117,7 +117,7 @@ this is the first thing to put back (`audio8: { appFloorS: 150 }`).
 
 ## The first check on an iDrive 8 car (read-only)
 
-With no terminal: the Store tool **Kino check** (`native/kn-check8` on the branch `idrive8-check`) prints the same
+With no terminal: the Store tool **Kino check** (`native/kn-check8` in `docs/archive/kn-check8.patch`, for `git am`; its branch is gone) prints the same
 report to its log; Settings > Save logs, then the phone page's Logs, gives the file (its README has the steps).
 
 With root SSH over the ENET cable, the same by hand. Changes nothing; the output has no VIN.
