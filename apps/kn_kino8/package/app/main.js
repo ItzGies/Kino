@@ -1129,6 +1129,11 @@ mgu.run({
         }, 1000);
         ui.onVisible((name, v) => { if (name === 'VIEW') { sync(); dirty = true; } });
         if (ui.onFocus) ui.onFocus(() => sync());
+        // (Kino) the app to the front: what was watched on the TV meanwhile (the service syncs if its last is a minute old)
+        let stremioAt = Date.now();
+        const askStremio = () => { if (Date.now() - stremioAt > 60000 && kinoModel.connected && kinoModel.can('stremio')) { stremioAt = Date.now(); kinoModel.send({ cmd: 'stremio' }); } };
+        ui.onVisible((name, v) => { if (name === 'VIEW' && v) askStremio(); });
+        if (ui.onFocus) ui.onFocus((name, on) => { if (on) askStremio(); });
         if (ctx.onLayout) ctx.onLayout(() => { dirty = true; });
 
         /* ---------- drawing ---------- */
