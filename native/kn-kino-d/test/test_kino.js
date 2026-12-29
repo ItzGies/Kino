@@ -310,6 +310,19 @@ async function main() {
         assert.ok(logs.some((l) => /^audio: roll at /.test(l)), 'switched to a newer roll while playing');
         assert.ok(!logs.some((l) => /fault|TypeError|ReferenceError/.test(l)), logs.filter((l) => /fault|Error/.test(l)).join('\n'));
     });
+    await t('a newer roll that comes before the film starts (a fast link) counts: the film does not stop at the first one\'s end', async () => {
+        c.clear();
+        const was = d.opts.startVideoMs;
+        d.opts.startVideoMs = 39500;   // (the start waits until the second roll, at 38 s, is surely there)
+        try {
+            c.send({ cmd: 'play', id: movie.id, rect: '1280x720', quality: '720' });
+            await c.waitFor((x) => x.ev === 'state' && x.state === 'playing', 30000);
+            assert.ok(d.head === null || d.head.ms >= 38000, 'the newer one: ' + JSON.stringify(d.head));
+            await c.waitFor((x) => x.ev === 'time' && x.elapsed > 12000, 10000);
+        } finally { d.opts.startVideoMs = was; }
+        c.send({ cmd: 'stop' });
+        await c.waitFor((x) => x.ev === 'state' && x.state === 'idle');
+    });
     await t('a newer roll said together with the first one: its length is kept (the film waited for ever at the first one\'s end)', async () => {
         c.clear();
         const fv = d.fetchVideo;

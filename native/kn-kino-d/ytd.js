@@ -27,7 +27,7 @@ const MEDIA_FILES = ['audio.m4a', 'index.bin', 'video.h264'];
 const VIDEO_DIR_MODE = 0o711;
 // thumb.rgba length -> [w, h]: 160x90 in caches from older proxies, 320x180 since 0.1.6
 const THUMB_SIZES = { 57600: [160, 90], 230400: [320, 180] };
-const VERSION = '0.1.27';   // component.json's (test_ytd.js checks): sent with a log report
+const VERSION = '0.1.28';   // component.json's (test_ytd.js checks): sent with a log report
 // the day this build was released (UTC), bumped with VERSION at each release (tools/release.py refuses one in the
 // future). A head unit clock before it is provably wrong: only then does TLS skip the certificate dates (certTime)
 const BUILT = '2026-12-29';
@@ -3173,8 +3173,10 @@ Daemon.prototype.fetchVideo = function (id, dir, how, at) {
             else if (m.ev === 'audio') pct(0.7 * (Number(m.pct) || 0));
             else if (m.ev === 'audio_head' && Number(m.ms) > 0) {
                 c.audioFrom = Number(m.from_ms) || 0;   // Kino: the roll's real sound starts here (silence before)
-                if (head === null && !started) { head = Number(m.ms); pct(70); }
-                else if (started) this.onHeadMore(Number(m.ms));   // Kino: a newer roll (kino.js)
+                // (not started yet, waiting for enough picture: the newest counts, its file has taken the first one's place. On a
+                // fast link the second came within that wait and was dropped: the film stopped at the first one's end)
+                if (!started) { head = Number(m.ms); pct(70); }
+                else this.onHeadMore(Number(m.ms));   // Kino: a newer roll (kino.js)
             }
             else if (m.ev === 'audio_ready') {
                 if (m.from_ms !== undefined) c.audioFrom = Number(m.from_ms) || 0;
