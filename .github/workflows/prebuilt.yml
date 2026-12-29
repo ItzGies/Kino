@@ -119,14 +119,14 @@ jobs:
           sh tools/build_pyz.sh python3.12
           [ -f vendor/jpeg-js/decoder.js ] || sh tools/vendor_jpeg.sh
           sh ../ytaud/build.sh "$PWD/build/ytaud"
-          python3.12 -I ../ytaud/test_ytaud.py build/ytaud >/dev/null
+          python3.12 -I ../ytaud/test_ytaud.py build/ytaud >/tmp/out.txt 2>&1 || { cat /tmp/out.txt; exit 1; }
           node test/test_ytd.js                       # iDrive 7: Kino's audio7.js behind sound7.js
           MGU_KN_SOUND7=0 node test/test_ytd.js       # the fork's own sound class, as its repository tests it
           node test/test_sdkread.js
           node test/test_sound.js
           node test/test_thumb.js
           python3.12 -I test/test_ytfetch.py
-          python3.12 -I test/test_ytalsa.py >/dev/null
+          python3.12 -I test/test_ytalsa.py >/tmp/out.txt 2>&1 || { cat /tmp/out.txt; exit 1; }
           node test/test_proxy.js
           python3.12 -I test/test_proxy.py
           mkdir -p prebuilt
