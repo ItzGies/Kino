@@ -350,7 +350,13 @@ class Model {
         } else if (m.ev === 'positions') {
             this.pos = {};
             valid(m.items, 300).forEach((r) => { if (r.total > 0) this.pos[r.id] = r; });
-            this.resume = valid(m.items, 300).filter((r) => r.total > 0 && !r.done && r.ms > 10000).slice(0, SHELF_MAX);
+            // (Kino: one episode per series, the one watched last; from the Stremio account also the next episode, not begun
+            // yet: Stremio moves there when one is finished)
+            const series = {};
+            this.resume = valid(m.items, 300).filter((r) => {
+                if (r.series) { if (series[r.series]) return false; series[r.series] = true; }
+                return r.total > 0 && !r.done && (r.ms > 10000 || r.from === 'stremio' && r.ms > 0);
+            }).slice(0, SHELF_MAX);
             this._prune();
         } else if (m.ev === 'extras') {
             this.extras = { id: String(m.id), chapters: (Array.isArray(m.chapters) ? m.chapters : []).filter((c) => Array.isArray(c) && c[0] >= 0),

@@ -116,6 +116,18 @@ async function main() {
         assert.ok(keys().some((k) => /::stremio$/.test(k)), 'a Stremio tile on Addons: ' + keys().slice(0, 14));
     });
 
+    await t('Continue watching: one episode per series, the last one; the next episode from Stremio though not begun; the app to the front asks Stremio', async () => {
+        const T = Date.now();
+        const items = [{ id: id('sx2'), title: 'SX E2', ms: 1, total: 2700000, done: false, at: T, from: 'stremio', series: id('sx') },
+            { id: id('sx1'), title: 'SX E1', ms: 700000, total: 1300000, done: false, at: T - 1000, series: id('sx') },
+            { id: id('mv1'), title: 'Just opened', ms: 1, total: 6000000, done: false, at: T - 2000 },
+            { id: id('mv2'), title: 'Half a film', ms: 900000, total: 6000000, done: false, at: T - 3000 }];
+        s.send({ ev: 'positions', items: items }); await f2();
+        tap('rail:home'); await f2(); await f2();
+        const tx = texts().join(' | ');
+        assert.ok(/SX E2/.test(tx) && !/SX E1/.test(tx) && !/Just opened/.test(tx), tx.slice(0, 600));
+    });
+
     await t('Skip intro: during the intro the service found, a pill that jumps to its end; a file\'s Opening chapter works too', async () => {
         const ep = id('e2ep');
         s.send({ ev: 'state', state: 'playing', id: ep, title: 'Family Matters Again S1 E2' });

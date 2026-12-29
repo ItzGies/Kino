@@ -16,6 +16,7 @@ const path = require('path');
 
 const API = 'https://api.strem.io', LINK = 'https://link.stremio.com';
 const SYNC_MS = 10 * 60000, SOON_MS = 15000, POLL_MS = 3000, LINK_MS = 5 * 60000, REQ_MS = 15000;
+const FRESH_MS = 60000, RETRY_MS = [15000, 30000, 60000, 120000, 300000];   // a sync this old is made again when the app shows; after a failed one
 const PULL_DAYS = 180, PULL_MAX = 150, SLACK_MS = 5000;
 const METAHUB = (id) => 'https://images.metahub.space/background/medium/' + id + '/img';
 const SID_RE = /^[a-z0-9]+[a-z0-9_.:-]*$/i;
@@ -24,6 +25,8 @@ function iso(t) { return new Date(t).toISOString(); }
 function str(x, n) { return typeof x === 'string' ? x.replace(/[\u0000-\u001f]+/g, ' ').trim().slice(0, n || 200) : ''; }
 // "tt123:1:2" -> {s: 1, e: 2}; null for a movie's id
 function se(vid) { const m = /:(\d+):(\d+)$/.exec(String(vid || '')); return m ? { s: Number(m[1]), e: Number(m[2]) } : null; }
+
+const refused = (e) => !!(e && e.said && Number(e.code) === 1);
 
 class Stremio {
     constructor(k, key) {
@@ -37,7 +40,10 @@ class Stremio {
         this.authKey = typeof j.authKey === 'string' && j.authKey ? j.authKey : null;
         this.email = str(j.email, 120) || null;
         this.useAddons = j.addons !== false;   // the account's addons beside Kino's own (on by default)
-        this.synced = Number(j.synced) || 0;
+        this.syncedFile = path.join(k.dir, 'stremio-synced.json');   // (apart: the key's file is written only when the account changes)
+        this.synced = Number((k.read(this.syncedFile, null) || j).synced) || 0;
+        this.fails = 0; this.retryT = null; this.again = false;
+        this.skew = 0;                     // Stremio's clock minus the car's, ms (its answers' Date): times are compared and sent in Stremio's
         this.code = null; this.codeLink = null; this.linking = null;
         this.error = null;
         this.syncing = null;
@@ -45,7 +51,7 @@ class Stremio {
         if (this.timer.unref) this.timer.unref();
         this.soonT = null;
     }
-    save() { this.k.write(this.file, { authKey: this.authKey, email: this.email, addons: this.useAddons, synced: this.synced }); }
+    save() { this.k.write(this.file, { authKey: this.authKey, email: this.email, addons: this.useAddons }, true); }
     status(extra) {
         const st = this.authKey ? 'signed_in' : this.code ? 'code' : 'signed_out';
         return Object.assign({ ev: 'stremio', state: st, email: this.authKey ? this.email : null, code: st === 'code' ? this.code : null,
@@ -56,10 +62,15 @@ class Stremio {
     async http(method, url, body) {
         const r = await this.d.opts.ytRequest(method, url, { Accept: 'application/json' }, body || null, REQ_MS);   // (the helper sends body as JSON)
         if (r.status !== 200) throw new Error('http ' + r.status);
+        const t = Date.parse(r.date), off = t - this.now();
+        if (isFinite(off)) this.skew = Math.abs(off) > 20000 ? off : 0;
         const j = JSON.parse(r.body);
-        if (j && j.error) { const e = new Error(str(j.error.message, 200) || 'refused'); e.code = j.error.code; throw e; }
+        if (j && j.error) { const e = new Error(str(j.error.message, 200) || 'refused'); e.code = j.error.code; e.said = true; throw e; }   // (said: by Stremio itself, not a broken connection)
         return j ? j.result : null;
     }
+    now() { return (this.d.opts.now || Date.now)(); }
+    // the app shows: what was watched on the TV since
+    fresh(why) { if (this.authKey && Math.abs(this.now() - this.synced) > FRESH_MS) this.sync(why); }
     call(method, body) { return this.http('POST', this.api + '/api/' + method, Object.assign({ authKey: this.authKey }, body || {})); }
 
     // ---- sign-in: a code to approve on a phone (link.stremio.com), asked every 3 s for 5 minutes
@@ -97,7 +108,8 @@ class Stremio {
     cancel() { this.linking = null; this.code = null; this.codeLink = null; this.error = null; return this.send(); }
     async unlink() {
         const k = this.authKey;
-        this.authKey = null; this.email = null; this.synced = 0; this.error = null;
+        this.authKey = null; this.email = null; this.synced = 0; this.error = null; this.fails = 0;
+        if (this.retryT) { clearTimeout(this.retryT); this.retryT = null; }
         this.save();
         this.d.log('stremio: signed out');
         if (k) this.http('POST', this.api + '/api/logout', { authKey: k }).catch(() => undefined);   // (best effort: the key is gone here either way)
@@ -121,23 +133,42 @@ class Stremio {
     // ---- the library: pulled, merged into positions.json, Kino's newer progress pushed
     sync(why) {
         if (!this.authKey) return Promise.resolve(null);
-        if (this.syncing) return this.syncing;
+        if (this.syncing) { if (why === 'after a play') this.again = true; return this.syncing; }
+        if (this.retryT) { clearTimeout(this.retryT); this.retryT = null; }
+        const key = this.authKey;
         this.send({ syncing: true });
-        this.syncing = this.syncNow(why).then((n) => { this.syncing = null; this.error = null; this.synced = Date.now(); this.save(); this.send({ changed: n }); return n; },
-            (e) => {
-                this.syncing = null;
-                if (e.code === 1 || /session|auth/i.test(e.message)) { this.d.log('stremio: the account refused the key: signed out'); this.authKey = null; this.email = null; this.save(); this.error = 'Stremio signed this car out: link it again'; }
-                else this.error = 'Sync failed (' + e.message + ')';
-                this.d.log('stremio: sync failed: ' + e.message);
-                this.send();
-                return null;
-            });
+        this.syncing = this.syncNow(why).then((n) => {
+            this.syncing = null; this.error = null; this.fails = 0; this.synced = this.now();
+            this.k.write(this.syncedFile, { synced: this.synced });
+            this.send({ changed: n });
+            if (this.again) { this.again = false; this.soon(); }
+            return n;
+        }, async (e) => {
+            this.d.log('stremio: sync failed: ' + e.message);
+            // only Stremio's own "Session does not exist" (code 1), said twice, unlinks the car. (Until 0.1.27 any error
+            // with "auth" or "session" in it did: a certificate "authority" the car could not check, for one)
+            let out = false;
+            if (refused(e) && this.authKey === key) out = await this.call('getUser').then(() => false, refused);
+            this.syncing = null;
+            if (this.authKey !== key) return null;   // (unlinked, or linked again, meanwhile)
+            if (out) {
+                this.d.log('stremio: the account refused the key twice: signed out');
+                this.authKey = null; this.email = null; this.save();
+                this.error = 'Stremio signed this car out: link it again';
+            } else {
+                this.error = 'Still linked, but Stremio could not be reached: trying again (' + e.message + ')';
+                this.retryT = setTimeout(() => { this.retryT = null; this.sync('again'); }, RETRY_MS[Math.min(this.fails++, RETRY_MS.length - 1)]);
+                if (this.retryT.unref) this.retryT.unref();
+            }
+            this.send();
+            return null;
+        });
         return this.syncing;
     }
     async syncNow(why) {
         const items = await this.call('datastoreGet', { collection: 'libraryItem', ids: [], all: true });
         const list = (Array.isArray(items) ? items : []).filter((it) => it && typeof it._id === 'string' && SID_RE.test(it._id) && it.state && (it.type === 'movie' || it.type === 'series'));
-        const p = this.d.positions(), byKey = {}, now = Date.now(), from = now - PULL_DAYS * 86400000;
+        const p = this.d.positions(), byKey = {}, skew = this.skew, from = this.now() + skew - PULL_DAYS * 86400000;
         let pulled = 0;
         // remote -> here: what Stremio has watched more recently than Kino
         list.filter((it) => (Date.parse(it._mtime) || 0) > from).sort((a, b) => Date.parse(b._mtime) - Date.parse(a._mtime)).slice(0, PULL_MAX).forEach((it) => {
@@ -145,30 +176,35 @@ class Stremio {
             if (!k) return;
             byKey[k] = it;
             const st = it.state, rt = Date.parse(it._mtime) || 0, l = p[k];
-            const total = Number(st.duration) || (l && l.total) || 0;
+            if (it.removed && !it.temp) return;   // (taken off the library there)
             const going = Number(st.timeOffset) > 0, done = !going && (Number(st.timesWatched) > 0 || Number(st.flaggedWatched) > 0);
-            if ((!going && !done) || !(total > 0)) return;
-            if (l && rt <= (l.at || 0) + SLACK_MS) return;
+            // the next episode, waiting: Stremio moves there when one is finished (timeOffset 1), often before it knows its
+            // length. A stand-in length then; the real one comes with the first play
+            const known = Number(st.duration) || (l && l.total) || 0, total = known || 45 * 60000;
+            if (!going && !done) return;
+            if (l && rt <= (l.at || 0) + skew + SLACK_MS) return;
             const e = this.k.keys[k];
-            p[k] = { ms: going ? Math.min(Number(st.timeOffset), total) : total, total: total, done: done, at: rt,
-                title: (e && (e.label || e.name)) || str(it.name, 120), channel: e && e.t === 'ep' ? str(it.name, 120) : '', duration_s: Math.round(total / 1000), from: 'stremio' };
+            p[k] = { ms: going ? Math.min(Number(st.timeOffset), total) : total, total: total, done: done, at: rt - skew,
+                title: (e && (e.label || e.name)) || str(it.name, 120), channel: e && e.t === 'ep' ? str(it.name, 120) : '', duration_s: known ? Math.round(known / 1000) : null, from: 'stremio' };
             pulled++;
         });
         // here -> remote: Kino's progress newer than the account's, for the titles Kino knows
-        const changes = [];
+        // (one item per title: of a series' episodes only the one watched last, or an older one could end up in its place)
+        const best = {};
         Object.keys(p).forEach((k) => {
             const l = p[k], e = this.k.keys[k];
             if (!l || !e || (e.t !== 'movie' && e.t !== 'ep')) return;
             const it = byKey[k] || list.find((x) => x._id === this.idOf(e));
             const rt = it ? Date.parse(it._mtime) || 0 : 0;
-            if (!(l.at > rt + SLACK_MS) || l.at < from || !(l.total > 0)) return;
-            const ch = this.change(e, l, it);
-            if (ch) changes.push(ch);
+            const at = l.at + skew, id = this.idOf(e);
+            if (l.from === 'stremio' || !id || !(at > rt + SLACK_MS) || at < from || !(l.total > 0)) return;
+            if (!best[id] || at > best[id].l.at) best[id] = { e: e, l: Object.assign({}, l, { at: at }), it: it };
         });
+        const changes = Object.keys(best).map((id) => this.change(best[id].e, best[id].l, best[id].it)).filter((x) => x);
         if (changes.length) await this.call('datastorePut', { collection: 'libraryItem', changes: changes });
         if (pulled) { this.writePositions(p); this.d.sendPositions(); }
         if (this.useAddons) await this.pullAddons().catch((e) => this.d.log('stremio: addons: ' + e.message));
-        this.d.log('stremio: sync (' + why + '): ' + list.length + ' in the library, ' + pulled + ' taken, ' + changes.length + ' sent');
+        this.d.log('stremio: sync (' + why + '): ' + list.length + ' in the library, ' + pulled + ' taken, ' + changes.length + ' sent' + (skew ? ', the car\'s clock is ' + Math.round(-skew / 1000) + ' s off' : ''));
         return pulled;
     }
     writePositions(p) {
@@ -232,7 +268,7 @@ class Stremio {
         const now = this.k.addons;
         if (!list.length || list.map((a) => a.url).join('|') === now.map((a) => a.url).join('|')) return;
         this.k.addons = list;
-        this.k.write(this.k.addonsFile, list);
+        this.k.write(this.k.addonsFile, list, true);
         this.k.cache = {};
         this.k.feedDisk = {};
         await this.k.sendAddons();

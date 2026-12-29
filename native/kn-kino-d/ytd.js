@@ -27,10 +27,10 @@ const MEDIA_FILES = ['audio.m4a', 'index.bin', 'video.h264'];
 const VIDEO_DIR_MODE = 0o711;
 // thumb.rgba length -> [w, h]: 160x90 in caches from older proxies, 320x180 since 0.1.6
 const THUMB_SIZES = { 57600: [160, 90], 230400: [320, 180] };
-const VERSION = '0.1.26';   // component.json's (test_ytd.js checks): sent with a log report
+const VERSION = '0.1.27';   // component.json's (test_ytd.js checks): sent with a log report
 // the day this build was released (UTC), bumped with VERSION at each release (tools/release.py refuses one in the
 // future). A head unit clock before it is provably wrong: only then does TLS skip the certificate dates (certTime)
-const BUILT = '2026-12-27';
+const BUILT = '2026-12-29';
 // what `hello` says this build answers for real. The frozen names: health, related, hist (feed hist|liked), ytdlp,
 // remote, proxy, stream, download (library, download, remove, auto_download). A package adds its name here (through the integrator) once its command works
 const CAPS = ['related', 'hist', 'health', 'remote', 'ytdlp', 'download', 'proxy', 'loop', 'comments', 'summary', 'ask', 'subs', 'subs_toggle'];
@@ -465,6 +465,7 @@ function ytRequest(method, url, headers, body, timeoutMs, lookup, via) {
                     done = true;
                     clearTimeout(timer);
                     const r = { status: res.statusCode, body: Buffer.concat(chunks).toString('utf8') };
+                    if (typeof res.headers.date === 'string') r.date = res.headers.date.slice(0, 40);   // (Kino: how far off this car's clock is, stremio.js)
                     if (typeof res.headers.location === 'string') r.location = res.headers.location.slice(0, 2048);   // (Kino follows https redirects)
                     resolve(r);
                 });

@@ -454,3 +454,18 @@ First version, forked from RideTube (app 0.7.4, jap-ridetube-d 0.5.15; its histo
   fetches much further ahead.
 - A film could stop for a moment (in the tests: for good) 7 s after its start: a second piece of sound that came
   together with the first was forgotten.
+
+## Kino 0.11.7, kn-kino-d 0.1.27: Stremio stays linked, and the TV reaches the car
+
+- The account was dropped by any error with "auth" or "session" in its text, and could be lost when the car's power went
+  while its file was being written (at every sync). Now only Stremio's own "Session does not exist", said twice, signs
+  the car out; the key's file is written only when the account changes, and is on the disk before it replaces the old one.
+- A sync that fails is made again after 15 s, 30 s, 1, 2 and 5 minutes (it waited for the 10-minute one: a car that had
+  no internet yet when Kino opened). Kino also syncs when it comes to the front and the last sync is a minute old.
+- An episode finished on the TV: Stremio then waits at the next episode, at its first millisecond and often with no
+  length. Kino left that out; it now shows in Continue watching.
+- A film paused in the car and stopped hours later counted as watched at that moment, and won over what was watched on
+  the TV since. It keeps the time it was really played.
+- Times are compared by Stremio's clock (its answers' Date), so a car clock that is off no longer hides the TV's progress.
+- Continue watching shows one episode per series, the one watched last, as Stremio does; of several episodes watched in
+  the car only the last one is sent.

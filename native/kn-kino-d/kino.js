@@ -163,9 +163,12 @@ Kino.prototype.okAddonUrl = function (u) { return okUrl(u) || (!!this.d.opts.add
 Kino.prototype.read = function (f, dflt) {
     try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch (e) { return dflt; }
 };
-Kino.prototype.write = function (f, v) {
+// sure: on the disk before it takes the old one's place. The car's power goes without a word, and a file renamed but not
+// yet written is empty at the next start (the linked account gone, 29 Dec 2026)
+Kino.prototype.write = function (f, v, sure) {
     try {
-        fs.writeFileSync(f + '.tmp', JSON.stringify(v), { mode: 0o600 });
+        const fd = fs.openSync(f + '.tmp', 'w', 0o600);
+        try { fs.writeFileSync(fd, JSON.stringify(v)); if (sure) fs.fsyncSync(fd); } finally { fs.closeSync(fd); }
         fs.renameSync(f + '.tmp', f);
     } catch (e) { this.log('kino: ' + path.basename(f) + ': ' + e.message); }
 };
@@ -265,7 +268,9 @@ Kino.prototype.shelves = async function (type) {
 };
 Kino.prototype.library = function (all) {
     const p = this.d.positions(), ids = Object.keys(p).sort((a, b) => p[b].at - p[a].at);
-    return ids.filter((id) => this.keys[id] && (all || !p[id].done)).map((id) => {
+    // (in progress: one episode per series, the one watched last, as Continue watching on the first page and Stremio)
+    const seen = {}, last = (id) => { const s = this.keys[id].t === 'ep' && this.keys[id].series; if (!s) return true; if (seen[s]) return false; seen[s] = true; return true; };
+    return ids.filter((id) => this.keys[id] && (all || last(id) && !p[id].done)).map((id) => {
         const e = this.keys[id], r = p[id];
         return { id: id, title: e.label || e.name, channel: e.series && this.keys[e.series] ? this.keys[e.series].name : (e.year || ''), duration_s: r.duration_s || null, meta: [], poster: !!e.pimg };
     });
@@ -600,15 +605,29 @@ function install(Daemon, Account, h) {
         this.emit(Object.assign({ ev: 'hello', service: h.VERSION, caps: KINO_CAPS.concat(h.ID8 ? [] : ['live_test'], this.ram ? ['stream'] : []) }, clk ? { clock: clk } : {}));
         this.kino.manifests().catch(() => undefined);   // warm: the first page needs them
         const st = this.kino.stremio;
-        if (st.authKey && Date.now() - st.synced > 120000) st.sync('app opened');
+        st.fresh('app opened');
         return undefined;
     };
     // a play's place saved for good (stop, end, a new play): it goes up to the Stremio account soon
     const savePos = P.savePos;
     P.savePos = function (force) {
-        const r = savePos.apply(this, arguments);
+        const c = this.cur, p = this.positions(), was = c && p[c.id], own = this.ownPos;
+        const r = savePos.apply(this, arguments), now = c && p[c.id];
+        if (now && now !== was) {
+            // nothing played since this play's last save (paused, then stopped hours later): no new "watched now", which
+            // would win over what was watched on the TV meanwhile - here and, sent up, on the TV too
+            if (own && own.id === c.id && Math.abs(own.ms - now.ms) < 1500) {
+                if (was && was.at > own.at) p[c.id] = was; else now.at = own.at;
+                this.kino.stremio.writePositions(p);
+            } else this.ownPos = { id: c.id, ms: now.ms, at: now.at };
+        }
         if (force && this.kino && this.kino.stremio) this.kino.stremio.soon();
         return r;
+    };
+    // (series: the app shows one episode per series in Continue watching, the newest, as Stremio does)
+    P.sendPositions = function () {
+        const p = this.positions(), ks = this.kinoInit().keys;
+        this.emit({ ev: 'positions', items: Object.keys(p).sort((a, b) => p[b].at - p[a].at).map((id) => Object.assign({ id: id }, p[id], ks[id] && ks[id].t === 'ep' ? { series: ks[id].series } : {})) });
     };
     const onLine = P.onLine;
     P.onLine = function (line) {
@@ -625,7 +644,7 @@ function install(Daemon, Account, h) {
         case 'playlist': return k.playlist(id);
         case 'related': return k.related(id);
         case 'trailer': return k.trailer(id);
-        case 'stremio': return k.stremio.send();
+        case 'stremio': k.stremio.fresh('app in front'); return k.stremio.send();   // (asked on connect and whenever the app comes to the front)
         case 'stremio_link': return k.stremio.link();
         case 'stremio_cancel': return k.stremio.cancel();
         case 'stremio_unlink': return k.stremio.unlink();

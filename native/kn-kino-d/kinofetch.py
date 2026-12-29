@@ -1578,6 +1578,8 @@ def request_cmd(a):
         if len(data) > 8 << 20:
             raise ValueError('answer too big')
         out = {'status': r.status, 'body': data.decode('utf-8', 'replace')}
+        if r.getheader('Date'):
+            out['date'] = r.getheader('Date')[:40]
         if r.getheader('Location'):
             out['location'] = r.getheader('Location')[:2048]
     except Exception as e:  # noqa: BLE001 - every failure is the daemon's error text
