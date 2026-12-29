@@ -143,11 +143,20 @@ check('the end of the file: played out, then eof and the stop', e is not None an
 r.evs.clear()
 r.send('file ' + json.dumps(os.path.join(tmp, 'b short.m4a')))
 check('another file: from its start, with its own length', r.wait(lambda e: e == {'ev': 'state', 'state': 'PLAYER_STATE_PLAY'}) is not None and r.wait(lambda e: e['ev'] == 'time' and e['total'] == 1500 and e['elapsed'] < 600) is not None, r.evs[:5])
+
+
+def first_after(n):
+    """the first sample of the new file: where the samples stop following each other. (The short one is still being fed while
+    n is counted and the command is on its way: on a slow machine a few more of its samples come first)"""
+    x = written('plug:smartx:OAPMedia_clocked')
+    return next((x[i] for i in range(max(1, n), len(x)) if x[i] != (x[i - 1] + 1) % 30000), None)
+
+
 n0 = len(written('plug:smartx:OAPMedia_clocked'))
 r.evs.clear()
 r.send('file ' + json.dumps(os.path.join(tmp, 'c whole.m4a')) + ' 2000')
 check('another file from a place in it (the whole file after the first seconds): it goes on there, not at its start',
-      r.wait(lambda e: e['ev'] == 'time' and e['total'] == 4000 and 2000 <= e['elapsed'] < 2500) is not None and written('plug:smartx:OAPMedia_clocked')[n0] == 16000, (r.evs[:4], list(written('plug:smartx:OAPMedia_clocked')[n0:n0 + 3])))
+      r.wait(lambda e: e['ev'] == 'time' and e['total'] == 4000 and 2000 <= e['elapsed'] < 2500) is not None and first_after(n0) == 16000, (r.evs[:4], first_after(n0), list(written('plug:smartx:OAPMedia_clocked')[n0:n0 + 3])))
 r.send('seek 99999')
 check('a seek past the end ends it', r.wait(lambda e: e['ev'] == 'eof', 4) is not None)
 check('quit: gone, the stream stopped and the device closed', r.end() == 0 and open(log).read().strip().split('\n')[-2:] == ['drop plug:smartx:OAPMedia_clocked', 'close plug:smartx:OAPMedia_clocked'], open(log).read()[-200:])
