@@ -471,3 +471,16 @@ First version, forked from RideTube (app 0.7.4, jap-ridetube-d 0.5.15; its histo
   the car only the last one is sent.
 - On a fast link a film could stop at 7 s, waiting for sound that had already come: the second piece of sound was
   dropped when it came before the film had started. (0.1.26 fixed a rarer form of the same.)
+
+## Kino 0.11.8, kn-kino-d 0.1.29: Stremio's watched episodes and profiles
+
+- Episodes watched in Stremio are ticked in Kino's episode list, and count for Up next and "4 of 22 watched". One
+  finished in the car is ticked in Stremio, which then waits at the next one. (state.watched, watched.js: checked against
+  stremio-core's own example. A field that cannot be read is left as it is.)
+- Profiles of a Stremio account (Stremio Supporters) each have their own library; Kino always read the account's own.
+  The Stremio page lists them to pick from. One with a PIN cannot be opened yet.
+- A play that never got going (under 10 s) no longer takes the place of the progress there was, here or in Stremio.
+- Diagnostics: the Stremio line says for the newest titles of the account what became of them (taken, had it, the
+  car's is newer ...).
+- Still open: on the user's car an episode at 12 min left in Stremio showed no progress in Kino, right after a good
+  sync. The profiles or the play that never got going would explain it; not confirmed.

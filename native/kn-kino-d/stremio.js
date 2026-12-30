@@ -9,15 +9,18 @@
 //   addons    addonCollectionGet {authKey, update: true} -> {addons: [{transportUrl, manifest}]}
 // What Kino writes: only the items of what was played here, and only their progress (state.timeOffset, duration,
 // lastWatched, video_id, timesWatched, flaggedWatched for a finished movie) with _mtime = when it was watched. The
-// watched-episodes field (state.watched, a compressed bitfield) is never changed: an item keeps its own; a new one has none.
+// watched-episodes field (state.watched, watched.js) is read for the ticks, and gets the episodes finished here added.
+//   profiles  (Stremio Supporters) each has its own library and key: getUser's premium_prefs.user_profiles lists them,
+//             premiumPrefs/authenticateProfile {authKey: the account's, profileId, pin} -> {authKey, user}
 // The key lives in state/stremio.json (root, 0600) and is never logged. Node 8.
 const fs = require('fs');
 const path = require('path');
+const watched = require('./watched.js');
 
 const API = 'https://api.strem.io', LINK = 'https://link.stremio.com';
 const SYNC_MS = 10 * 60000, SOON_MS = 15000, POLL_MS = 3000, LINK_MS = 5 * 60000, REQ_MS = 15000;
 const FRESH_MS = 60000, RETRY_MS = [15000, 30000, 60000, 120000, 300000];   // a sync this old is made again when the app shows; after a failed one
-const PULL_DAYS = 180, PULL_MAX = 150, SLACK_MS = 5000;
+const PULL_DAYS = 180, PULL_MAX = 150, SLACK_MS = 5000, MIN_MS = 10000;
 const METAHUB = (id) => 'https://images.metahub.space/background/medium/' + id + '/img';
 const SID_RE = /^[a-z0-9]+[a-z0-9_.:-]*$/i;
 
@@ -39,6 +42,13 @@ class Stremio {
         const j = k.read(this.file, null) || {};
         this.authKey = typeof j.authKey === 'string' && j.authKey ? j.authKey : null;
         this.email = str(j.email, 120) || null;
+        // authKey: the library in use (the account's own, or a profile's); master: the account's when a profile is in use
+        this.master = typeof j.master === 'string' && j.master ? j.master : null;
+        this.profile = this.master && j.profile && typeof j.profile.id === 'string' ? { id: j.profile.id, name: str(j.profile.name, 40) } : null;
+        this.profiles = [];                // [{id: null (the account itself) | id, name, pin}], from getUser
+        this.watchedFile = path.join(k.dir, 'stremio-watched.json');
+        this.watched = k.read(this.watchedFile, null) || {};   // series id -> its watched field
+        this.recent = [];                  // the last sync's newest titles, what became of them (Diagnostics)
         this.useAddons = j.addons !== false;   // the account's addons beside Kino's own (on by default)
         this.syncedFile = path.join(k.dir, 'stremio-synced.json');   // (apart: the key's file is written only when the account changes)
         this.synced = Number((k.read(this.syncedFile, null) || j).synced) || 0;
@@ -51,11 +61,12 @@ class Stremio {
         if (this.timer.unref) this.timer.unref();
         this.soonT = null;
     }
-    save() { this.k.write(this.file, { authKey: this.authKey, email: this.email, addons: this.useAddons }, true); }
+    save() { this.k.write(this.file, { authKey: this.authKey, email: this.email, addons: this.useAddons, master: this.master, profile: this.profile }, true); }
     status(extra) {
         const st = this.authKey ? 'signed_in' : this.code ? 'code' : 'signed_out';
         return Object.assign({ ev: 'stremio', state: st, email: this.authKey ? this.email : null, code: st === 'code' ? this.code : null,
             link: st === 'code' ? this.codeLink : null, synced: this.synced || null, addons: this.useAddons, syncing: !!this.syncing,
+            profiles: this.authKey && this.profiles.length > 1 ? this.profiles.map((x) => ({ id: x.id || '', name: x.name, pin: x.pin })) : [], profile: (this.profile && this.profile.id) || '',
             error: this.error }, extra || {});
     }
     send(extra) { return this.d.emit(this.status(extra)); }
@@ -95,7 +106,8 @@ class Stremio {
             if (r && typeof r.authKey === 'string' && r.authKey) {
                 this.linking = null; this.code = null; this.codeLink = null;
                 this.authKey = r.authKey;
-                try { const u = await this.call('getUser'); this.email = str(u && u.email, 120) || null; } catch (e) { this.email = null; this.d.log('stremio: getUser: ' + e.message); }
+                this.master = null; this.profile = null;
+                await this.who();
                 this.save();
                 this.d.log('stremio: signed in');
                 this.send();
@@ -105,14 +117,50 @@ class Stremio {
         if (this.linking === run) { this.linking = null; this.code = null; this.codeLink = null; this.error = 'The code expired: try again'; this.send(); }
         return undefined;
     }
+    // whose key it is: the email, the account's profiles (nothing changes when this cannot be asked)
+    async who() {
+        let u;
+        try { u = await this.http('POST', this.api + '/api/getUser', { authKey: this.master || this.authKey }); } catch (e) { this.d.log('stremio: getUser: ' + e.message); return; }
+        if (!u || typeof u !== 'object') return;
+        const email = str(u.email, 120) || null, ps = (u.premium_prefs && u.premium_prefs.user_profiles) || {}, own = String(u._id || '');
+        if (email !== this.email && !u.parent_id) { this.email = email; this.save(); }
+        if (u.parent_id) { this.profiles = []; return; }   // (linked with a profile's own key: that library, no others)
+        this.profiles = [{ id: null, name: str(ps[own] && ps[own].name, 40) || (email || '').split('@')[0] || 'Stremio', pin: !!(ps[own] && ps[own].hasPin) }]
+            .concat(Object.keys(ps).filter((id) => id !== own && ps[id] && !ps[id].locked).slice(0, 9).map((id, i) => ({ id: id, name: str(ps[id].name, 40) || 'Profile ' + (i + 1), pin: !!ps[id].hasPin })));
+    }
+    profileKey(id) {
+        return this.http('POST', this.api + '/api/premiumPrefs/authenticateProfile', { type: 'AuthenticateProfile', authKey: this.master || this.authKey, profileId: id, pin: '' })
+            .then((x) => { if (!x || typeof x.authKey !== 'string' || !x.authKey) throw new Error('no key'); return x.authKey; });
+    }
+    // another profile's library (id: '' = the account's own)
+    async setProfile(id) {
+        const x = this.profiles.find((q) => (q.id || '') === String(id || ''));
+        if (!this.authKey || !x || (x.id || '') === ((this.profile && this.profile.id) || '')) return this.send();
+        if (x.id && x.pin) { this.error = 'That profile has a PIN: Kino cannot open it yet'; return this.send(); }
+        if (this.syncing) await this.syncing;
+        try {
+            const master = this.master || this.authKey, key = x.id ? await this.profileKey(x.id) : master;
+            this.authKey = key; this.master = x.id ? master : null; this.profile = x.id ? { id: x.id, name: x.name } : null;
+        } catch (e) { this.error = 'Stremio did not open that profile (' + e.message + ')'; return this.send(); }
+        this.error = null; this.watched = {}; this.synced = 0;
+        this.save();
+        // what came from the other library goes; what was watched in the car stays, and is sent to this one
+        const p = this.d.positions();
+        Object.keys(p).forEach((k) => { if (p[k].from === 'stremio') delete p[k]; });
+        this.writePositions(p); this.d.sendPositions();
+        this.d.log('stremio: ' + (x.id ? 'a profile' : 'the account itself') + ' in use now');
+        return this.sync('profile');
+    }
     cancel() { this.linking = null; this.code = null; this.codeLink = null; this.error = null; return this.send(); }
     async unlink() {
-        const k = this.authKey;
+        const k = this.authKey, k2 = this.master;
+        this.master = null; this.profile = null; this.profiles = []; this.recent = [];
+        this.watched = {}; this.k.write(this.watchedFile, {});
         this.authKey = null; this.email = null; this.synced = 0; this.error = null; this.fails = 0;
         if (this.retryT) { clearTimeout(this.retryT); this.retryT = null; }
         this.save();
         this.d.log('stremio: signed out');
-        if (k) this.http('POST', this.api + '/api/logout', { authKey: k }).catch(() => undefined);   // (best effort: the key is gone here either way)
+        [k, k2].forEach((x) => { if (x) this.http('POST', this.api + '/api/logout', { authKey: x }).catch(() => undefined); });   // (best effort: the key is gone here either way)
         await this.dropAddons();
         return this.send();
     }
@@ -149,11 +197,16 @@ class Stremio {
             // with "auth" or "session" in it did: a certificate "authority" the car could not check, for one)
             let out = false;
             if (refused(e) && this.authKey === key) out = await this.call('getUser').then(() => false, refused);
+            // a profile's key that ended: a new one with the account's; that one refused too: signed out
+            if (out && this.master && this.profile) {
+                out = await this.profileKey(this.profile.id).then((k) => { this.authKey = k; this.save(); return false; }, (x) => (refused(x) ? true : false));
+                if (this.authKey !== key) { this.syncing = null; return this.sync('a new key'); }
+            }
             this.syncing = null;
             if (this.authKey !== key) return null;   // (unlinked, or linked again, meanwhile)
             if (out) {
                 this.d.log('stremio: the account refused the key twice: signed out');
-                this.authKey = null; this.email = null; this.save();
+                this.authKey = null; this.email = null; this.master = null; this.profile = null; this.profiles = []; this.save();
                 this.error = 'Stremio signed this car out: link it again';
             } else {
                 this.error = 'Still linked, but Stremio could not be reached: trying again (' + e.message + ')';
@@ -166,23 +219,35 @@ class Stremio {
         return this.syncing;
     }
     async syncNow(why) {
+        if (!this.profiles.length || why === 'asked' || why === 'app opened') await this.who();
         const items = await this.call('datastoreGet', { collection: 'libraryItem', ids: [], all: true });
         const list = (Array.isArray(items) ? items : []).filter((it) => it && typeof it._id === 'string' && SID_RE.test(it._id) && it.state && (it.type === 'movie' || it.type === 'series'));
         const p = this.d.positions(), byKey = {}, skew = this.skew, from = this.now() + skew - PULL_DAYS * 86400000;
         let pulled = 0;
+        const recent = [];
+        // the ticks: the series whose watched field changed
+        const seen = {};
+        list.forEach((it) => { if (it.type === 'series' && typeof it.state.watched === 'string' && it.state.watched.length < 20000 && !(it.removed && !it.temp)) seen[it._id] = it.state.watched; });
+        const ticks = Object.keys(seen).filter((x) => seen[x] !== this.watched[x]).concat(Object.keys(this.watched).filter((x) => !(x in seen))).length;
+        this.watched = seen;
+        if (ticks) this.k.write(this.watchedFile, seen);
         // remote -> here: what Stremio has watched more recently than Kino
         list.filter((it) => (Date.parse(it._mtime) || 0) > from).sort((a, b) => Date.parse(b._mtime) - Date.parse(a._mtime)).slice(0, PULL_MAX).forEach((it) => {
-            const k = this.keyOf(it);
-            if (!k) return;
+            const k = this.keyOf(it), pct = (ms, of) => (of > 0 ? Math.round(ms * 100 / of) + '%' : ms + ' ms');
+            const say = (x) => { if (recent.length < 6) recent.push(((it.state && it.state.video_id) || it._id) + ' ' + pct(Number(it.state.timeOffset) || 0, Number(it.state.duration)) + ', ' + Math.round((this.now() + skew - (Date.parse(it._mtime) || 0)) / 60000) + ' min ago: ' + x); };
+            if (!k) return say('not known');
             byKey[k] = it;
             const st = it.state, rt = Date.parse(it._mtime) || 0, l = p[k];
-            if (it.removed && !it.temp) return;   // (taken off the library there)
+            if (it.removed && !it.temp) return say('taken off the library');   // (taken off the library there)
             const going = Number(st.timeOffset) > 0, done = !going && (Number(st.timesWatched) > 0 || Number(st.flaggedWatched) > 0);
             // the next episode, waiting: Stremio moves there when one is finished (timeOffset 1), often before it knows its
             // length. A stand-in length then; the real one comes with the first play
             const known = Number(st.duration) || (l && l.total) || 0, total = known || 45 * 60000;
-            if (!going && !done) return;
-            if (l && rt <= (l.at || 0) + skew + SLACK_MS) return;
+            if (!going && !done) return say('not begun');
+            // (begun here for a few seconds only, a play that never got going: no reason to keep it over the account's)
+            const tiny = l && l.from !== 'stremio' && !l.done && l.ms < MIN_MS;
+            if (l && !tiny && rt <= (l.at || 0) + skew + SLACK_MS) return say(l.from === 'stremio' ? 'had it' : 'the car\'s is newer, ' + pct(l.ms, l.total) + (l.done ? ' done' : ''));
+            say('taken');
             const e = this.k.keys[k];
             p[k] = { ms: going ? Math.min(Number(st.timeOffset), total) : total, total: total, done: done, at: rt - skew,
                 title: (e && (e.label || e.name)) || str(it.name, 120), channel: e && e.t === 'ep' ? str(it.name, 120) : '', duration_s: known ? Math.round(known / 1000) : null, from: 'stremio' };
@@ -190,22 +255,53 @@ class Stremio {
         });
         // here -> remote: Kino's progress newer than the account's, for the titles Kino knows
         // (one item per title: of a series' episodes only the one watched last, or an older one could end up in its place)
-        const best = {};
+        const best = {}, ended = {};
         Object.keys(p).forEach((k) => {
             const l = p[k], e = this.k.keys[k];
             if (!l || !e || (e.t !== 'movie' && e.t !== 'ep')) return;
             const it = byKey[k] || list.find((x) => x._id === this.idOf(e));
             const rt = it ? Date.parse(it._mtime) || 0 : 0;
             const at = l.at + skew, id = this.idOf(e);
-            if (l.from === 'stremio' || !id || !(at > rt + SLACK_MS) || at < from || !(l.total > 0)) return;
+            if (l.from === 'stremio' || !l.done && l.ms < MIN_MS || !id || !(at > rt + SLACK_MS) || at < from || !(l.total > 0)) return;
+            if (l.done && e.t === 'ep') (ended[id] = ended[id] || []).push(e.sid);
             if (!best[id] || at > best[id].l.at) best[id] = { e: e, l: Object.assign({}, l, { at: at }), it: it };
         });
-        const changes = Object.keys(best).map((id) => this.change(best[id].e, best[id].l, best[id].it)).filter((x) => x);
+        const changes = [];
+        for (const id of Object.keys(best)) {
+            const b = best[id], ch = this.change(b.e, b.l, b.it);
+            if (!ch) continue;
+            if (ended[id]) await this.finished(ch, b, ended[id]);
+            changes.push(ch);
+        }
         if (changes.length) await this.call('datastorePut', { collection: 'libraryItem', changes: changes });
+        changes.forEach((ch) => { if (ch.type === 'series' && ch.state.watched) this.watched[ch._id] = ch.state.watched; });
+        this.recent = recent;
         if (pulled) { this.writePositions(p); this.d.sendPositions(); }
         if (this.useAddons) await this.pullAddons().catch((e) => this.d.log('stremio: addons: ' + e.message));
-        this.d.log('stremio: sync (' + why + '): ' + list.length + ' in the library, ' + pulled + ' taken, ' + changes.length + ' sent' + (skew ? ', the car\'s clock is ' + Math.round(-skew / 1000) + ' s off' : ''));
-        return pulled;
+        this.d.log('stremio: sync (' + why + '): ' + list.length + ' in the library, ' + pulled + ' taken, ' + ticks + ' with new ticks, ' + changes.length + ' sent' + (skew ? ', the car\'s clock is ' + Math.round(-skew / 1000) + ' s off' : ''));
+        recent.forEach((x) => this.d.log('stremio:   ' + x));
+        return pulled + ticks;
+    }
+    // episodes finished here, on the item to send: ticked, and Stremio at the next one (timeOffset 1, as its own "next")
+    async finished(ch, b, sids) {
+        let m;
+        try { m = await this.k.meta(this.k.keys[b.e.series]); } catch (e) { return; }   // (offline: the progress alone)
+        const ids = watched.order(m && m.videos);
+        ch.state.watched = watched.add(ch.state.watched, ids, sids);
+        if (!b.l.done) return;
+        const out = {};
+        m.videos.forEach((v) => { if (v && Number(v.season) > 0 && !(Date.parse(v.released) > this.now())) out[v.id] = true; });
+        const next = ids[ids.indexOf(b.e.sid) + 1];
+        if (ids.indexOf(b.e.sid) >= 0 && next && out[next]) { ch.state.video_id = next; ch.state.timeOffset = 1; }
+    }
+    // the ids of a series' episodes watched, by the account (null: no such field)
+    seenOf(sid, videos) {
+        const f = this.authKey && this.watched[sid];
+        if (!f) return null;
+        const ids = watched.order(videos), s = watched.decode(f, ids), out = {};
+        if (!s) return null;
+        ids.forEach((id, i) => { if (s[i]) out[id] = true; });
+        return out;
     }
     writePositions(p) {
         try {
@@ -275,8 +371,8 @@ class Stremio {
     }
     diag() {
         return 'Stremio: ' + (this.authKey ? 'linked' + (this.email ? ' (' + this.email.replace(/^(.).*?@/, '$1***@') + ')' : '') + ', last sync ' +
-            (this.synced ? Math.round((Date.now() - this.synced) / 60000) + ' min ago' : 'never') + (this.useAddons ? ', addons from the account' : '') : this.code ? 'showing a sign-in code' : 'not linked') +
-            (this.error ? ' | ' + this.error : '');
+            (this.synced ? Math.round((Date.now() - this.synced) / 60000) + ' min ago' : 'never') + (this.useAddons ? ', addons from the account' : '') + (this.profiles.length > 1 ? ', ' + this.profiles.length + ' profiles, ' + (this.profile ? 'one of them' : 'the account\'s own') + ' in use' : '') : this.code ? 'showing a sign-in code' : 'not linked') +
+            (this.error ? ' | ' + this.error : '') + (this.recent.length ? ' | newest: ' + this.recent.slice(0, 4).join('; ') : '');
     }
 }
 module.exports = { Stremio, se };

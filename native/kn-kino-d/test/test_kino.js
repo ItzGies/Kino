@@ -67,6 +67,16 @@ function fakeStremio(req, res, body) {
     if (STREMIO.odd) return json({ error: { code: 7, message: 'certificate authority or auth session unknown' } });
     if (STREMIO.once && STREMIO.once--) return json({ error: { code: 1, message: 'Session does not exist' } });
     if (STREMIO.ahead) res.setHeader('Date', new Date(Date.now() + STREMIO.ahead).toUTCString());
+    if (STREMIO.user) {   // an account with profiles
+        const u2 = STREMIO.user;
+        if (u === '/stremio/api/getUser' && b.authKey === STREMIO.key) return json({ result: { _id: 'u1', email: 'driver@example.com', premium_prefs: { user_profiles: u2 } } });
+        if (u === '/stremio/api/premiumPrefs/authenticateProfile') return b.authKey === STREMIO.key && b.pin === '' && b.profileId === 'p2' ? json({ result: { authKey: STREMIO.pkey, user: { _id: 'p2', parent_id: 'u1' } } }) : json({ error: { code: 9, message: 'Incorrect pin' } });
+        if (b.authKey === STREMIO.pkey) {
+            if (u === '/stremio/api/datastoreGet') return json({ result: STREMIO.plib });
+            if (u === '/stremio/api/datastorePut') { STREMIO.pputs.push(b.changes); return json({ result: { success: true } }); }
+            if (u === '/stremio/api/getUser') return json({ result: { _id: 'p2', parent_id: 'u1', email: '' } });
+        }
+    }
     if (b.authKey !== STREMIO.key) return json({ error: { code: 1, message: 'Session does not exist' } });
     if (u === '/stremio/api/getUser') return json({ result: { email: 'driver@example.com', _id: 'u1' } });
     if (u === '/stremio/api/datastoreGet') return json({ result: STREMIO.lib });
@@ -423,7 +433,7 @@ async function main() {
         const inn = await c.waitFor((x) => x.ev === 'stremio' && x.state === 'signed_in', 15000);
         assert.strictEqual(inn.email, 'driver@example.com');
         const synced = await c.waitFor((x) => x.ev === 'stremio' && x.state === 'signed_in' && typeof x.changed === 'number', 15000);
-        assert.strictEqual(synced.changed, 3, 'the movie, the episode, the other movie');
+        assert.strictEqual(synced.changed, 4, 'the movie, the episode, the other movie; the ticks of one series');
         const p = d.positions(), e2 = eps[1].id;
         assert.strictEqual(p[movie.id].ms, 30000);
         assert.strictEqual(p[e2].ms, 600000);
@@ -461,6 +471,7 @@ async function main() {
         const st = d.kino.stremio, file = path.join(tmp, 'state', 'stremio.json');
         STREMIO.lib = [];
         st.authKey = 'KEY123'; st.save();
+        await st.sync('test');   // (the first one learns the email, and keeps it)
         const m0 = fs.statSync(file).ino;
         await st.sync('test');
         assert.strictEqual(fs.statSync(file).ino, m0, 'a sync does not write the key again');
@@ -524,6 +535,75 @@ async function main() {
             d.cur = cur; d.elapsed = el; d.total = tot; d.head = hd; d.ownPos = null;
             if (st.soonT) { clearTimeout(st.soonT); st.soonT = null; }
         } finally { STREMIO.ahead = 0; delete p[e1]; delete p[e2]; await st.unlink(); }
+    });
+    await t('watched episodes (state.watched): as Stremio writes it; ticked in the episode list, added to when one is finished here, never emptied', async () => {
+        const w = require('../watched.js'), ids = [1, 2, 3, 4, 5, 6, 7, 8, 9].map((i) => 'tt2934286:1:' + i), F = 'tt2934286:1:5:5:eJyTZwAAAEAAIA==';   // (stremio-core's own example)
+        assert.deepStrictEqual(w.decode(F, ids).map(Number), [1, 1, 1, 1, 1, 0, 0, 0, 0]);
+        assert.strictEqual(w.encode(w.decode(F, ids), ids), F);
+        assert.deepStrictEqual(w.decode(F, ['tt2934286:0:1'].concat(ids)).map(Number), [0, 1, 1, 1, 1, 1, 0, 0, 0, 0], 'a special added before');
+        assert.deepStrictEqual(w.decode(w.add(F, ids, [ids[6]]), ids).map(Number), [1, 1, 1, 1, 1, 0, 1, 0, 0]);
+        assert.strictEqual(w.add('tt1:9:9:7:eJyTZwAAAEAAIA==', ids, [ids[6]]), 'tt1:9:9:7:eJyTZwAAAEAAIA==', 'cannot be read: left as it is');
+        assert.strictEqual(w.decode('x:1:!!', ids), null);
+        const iso = (x) => new Date(x).toISOString(), st = d.kino.stremio, p = d.positions(), e1 = eps[0].id, e2 = eps[1].id, T = Date.now();
+        const vids = ['tt0000002:0:1', 'tt0000002:1:1', 'tt0000002:1:2', 'tt0000002:9:9'], list = async () => { c.clear(); c.send({ cmd: 'playlist', id: show.id }); return (await c.waitFor((x) => x.ev === 'playlist')).items; };
+        const item = (at, vid, off, watched2) => ({ _id: 'tt0000002', name: 'Test Show', type: 'series', removed: false, temp: false, _mtime: iso(at), state: { timeOffset: off, duration: 1320000, timesWatched: 1, video_id: vid, watched: watched2 } });
+        st.authKey = 'KEY123';
+        delete p[e1]; delete p[e2];
+        try {
+            STREMIO.lib = [item(T - 60000, 'tt0000002:1:2', 600000, w.encode([false, true, false, false], vids))];
+            assert.strictEqual(await st.sync('test'), 2, 'a place and ticks');
+            const ls = await list();
+            assert.deepStrictEqual([ls[0].seen, ls[1].seen], [true, undefined]);
+            assert.strictEqual(p[e2].ms, 600000);
+            assert.strictEqual(await st.sync('test'), 0, 'nothing new');
+            assert.ok(/newest: tt0000002:1:2 45%, 1 min ago: had it/.test(st.diag()), st.diag());
+            // a play that never got going (0 s) neither hides nor overwrites the account's place
+            p[e2] = { ms: 0, total: 1320000, done: false, at: T, title: 'E2' };
+            STREMIO.puts.length = 0;
+            await st.sync('test');
+            assert.ok(p[e2].ms === 600000 && STREMIO.puts.length === 0, JSON.stringify(p[e2]));
+            // E1 finished here: ticked there, and Stremio waits at E2
+            STREMIO.lib = [item(T - 60000, 'tt0000002:1:1', 600000, null)];
+            delete p[e2];
+            p[e1] = { ms: 1320000, total: 1320000, done: true, at: T, title: 'E1' };
+            await st.sync('test');
+            const x = [].concat(...STREMIO.puts)[0].state;
+            assert.deepStrictEqual(w.decode(x.watched, vids), [false, true, false, false]);
+            assert.ok(x.video_id === 'tt0000002:1:2' && x.timeOffset === 1, JSON.stringify(x));
+        } finally { delete p[e1]; delete p[e2]; STREMIO.lib = []; await st.unlink(); }
+        assert.strictEqual((await list())[0].seen, undefined, 'unlinked: no ticks of the account');
+    });
+    await t('profiles of the account: listed, one picked (its own library, what the car watched sent there), a PIN said, its key ended: a new one', async () => {
+        const iso = (x) => new Date(x).toISOString(), st = d.kino.stremio, p = d.positions(), T = Date.now(), e2 = eps[1].id;
+        const mv = (off) => ({ _id: 'tt0000001', name: 'Test Movie', type: 'movie', removed: false, temp: false, _mtime: iso(T - 60000), state: { timeOffset: off, duration: 100000, timesWatched: 0 } });
+        Object.assign(STREMIO, { user: { u1: { name: 'Main' }, p2: { name: 'Gies' }, p3: { name: 'Kid', hasPin: true } }, pkey: 'PKEY1', pputs: [], lib: [mv(30000)], plib: [] });
+        delete p[movie.id];
+        try {
+            st.authKey = 'KEY123';
+            await st.sync('asked');
+            assert.strictEqual(p[movie.id].ms, 30000, 'the account\'s own');
+            c.clear(); c.send({ cmd: 'stremio' });
+            const s1 = await c.waitFor((x) => x.ev === 'stremio');
+            assert.deepStrictEqual(s1.profiles.map((x) => [x.id, x.name, x.pin]), [['', 'Main', false], ['p2', 'Gies', false], ['p3', 'Kid', true]]);
+            await st.setProfile('p3');
+            assert.ok(/PIN/.test(st.error) && st.authKey === 'KEY123');
+            p[e2] = { ms: 200000, total: 1320000, done: false, at: T, title: 'E2' };
+            await st.setProfile('p2');
+            assert.ok(st.authKey === 'PKEY1' && st.master === 'KEY123' && !st.error);
+            assert.ok(!p[movie.id], 'the other library\'s place is gone');
+            assert.strictEqual([].concat(...STREMIO.pputs)[0].state.timeOffset, 200000, 'what the car watched, sent to this one');
+            STREMIO.plib = [mv(70000)];
+            await st.sync('test');
+            assert.strictEqual(p[movie.id].ms, 70000);
+            const { Stremio } = require('../stremio.js'), again = new Stremio(d.kino, st.key);
+            clearInterval(again.timer);
+            assert.ok(again.authKey === 'PKEY1' && again.master === 'KEY123' && again.profile.name === 'Gies', 'kept over a restart');
+            STREMIO.pkey = 'PKEY2'; await st.sync('test');
+            assert.ok(st.authKey === 'PKEY2' && !st.error, 'a new key: ' + st.error);
+            await st.setProfile('');
+            assert.ok(st.authKey === 'KEY123' && st.master === null && p[movie.id].ms === 30000);
+            assert.ok(!logs.some((l) => /KEY[12]/.test(l)), 'no key in the log');
+        } finally { STREMIO.user = null; STREMIO.lib = []; delete p[movie.id]; delete p[e2]; await st.unlink(); }
     });
     await t('the account\'s addons come beside Kino\'s own (0.11.0 replaced them: no stream addon left); off or unlinked: only those go', async () => {
         const base = 'http://127.0.0.1:' + port, names = () => d.kino.addons.map((a) => a.url.replace(base, ''));

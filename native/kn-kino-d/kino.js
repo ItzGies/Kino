@@ -360,13 +360,14 @@ Kino.prototype.episodeItems = async function (sk) {
     const sn = (v) => (Number(v.season) > 0 ? Number(v.season) : 1e6);
     vids.sort((x, y) => sn(x) - sn(y) || (Number(x.episode) || 0) - (Number(y.episode) || 0));
     const now = Date.now();
+    const seen = this.stremio.seenOf(s.sid, m.videos) || {};
     const items = vids.filter((v) => !v.released || Date.parse(v.released) <= now + 86400000).map((v) => {
         const se = Number(v.season) > 0 ? 'S' + v.season + ' E' + v.episode : 'Special ' + (v.episode || '');
         const name = str(v.name || v.title, 100);
         const k = this.put(key('ep:' + v.id), { t: 'ep', sid: v.id, type: 'series', series: sk, name: s.name, label: s.name + ' ' + se,
             img: /^https:\/\//.test(v.thumbnail || '') ? v.thumbnail : s.img, pimg: s.pimg || null });
         return { id: k, title: se + (name ? ' \u00b7 ' + name : ''), channel: s.name, duration_s: runtimeS(v.runtime) || runtimeS(m.runtime),   // (the series' runtime when the episode has none: "22 min")
-            meta: v.released ? [String(v.released).slice(0, 10)] : [] };
+            meta: v.released ? [String(v.released).slice(0, 10)] : [], seen: seen[v.id] === true ? true : undefined };   // (seen: ticked in the Stremio account)
     });
     this.episodes[sk] = items.map((i) => i.id);
     return items;
@@ -616,7 +617,10 @@ function install(Daemon, Account, h) {
         if (now && now !== was) {
             // nothing played since this play's last save (paused, then stopped hours later): no new "watched now", which
             // would win over what was watched on the TV meanwhile - here and, sent up, on the TV too
-            if (own && own.id === c.id && Math.abs(own.ms - now.ms) < 1500) {
+            if (was && !now.done && now.ms < 10000 && (was.done || was.ms >= 10000)) {   // (a play that never got going, or its first seconds: the place before stays)
+                p[c.id] = was;
+                this.kino.stremio.writePositions(p);
+            } else if (own && own.id === c.id && Math.abs(own.ms - now.ms) < 1500) {
                 if (was && was.at > own.at) p[c.id] = was; else now.at = own.at;
                 this.kino.stremio.writePositions(p);
             } else this.ownPos = { id: c.id, ms: now.ms, at: now.at };
@@ -648,6 +652,7 @@ function install(Daemon, Account, h) {
         case 'stremio_link': return k.stremio.link();
         case 'stremio_cancel': return k.stremio.cancel();
         case 'stremio_unlink': return k.stremio.unlink();
+        case 'stremio_profile': return k.stremio.setProfile(m.id);
         case 'stremio_sync': return k.stremio.sync('asked');
         case 'stremio_addons': return k.stremio.setAddons(m.on === true);
         case 'live_test': return this.liveTestToggle();   // livetest.js

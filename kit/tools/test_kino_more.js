@@ -108,6 +108,10 @@ async function main() {
         assert.ok(texts().indexOf('Linked to driver@example.com') >= 0, 'linked: ' + texts().slice(0, 16).join(' | '));
         assert.ok(d.got.some((m) => m.cmd === 'feed' && m.which === 'wl'), 'Library asked again (Continue watching came from the account)');
         assert.ok(['stremio:sync', 'stremio:addons', 'stremio:unlink'].every((k) => keys().indexOf(k) >= 0), 'Sync now, the addons choice, Unlink: ' + keys().filter((k) => /stremio/.test(k)));
+        s.send({ ev: 'stremio', state: 'signed_in', email: 'driver@example.com', synced: Date.now(), addons: true, profiles: [{ id: '', name: 'Main' }, { id: 'p2', name: 'Gies' }], profile: '' }); await f2();
+        assert.ok(texts().indexOf('Gies') >= 0 && keys().indexOf('stremio:profile1') >= 0, 'the profiles');
+        tap('stremio:profile1'); await f2();
+        assert.ok(d.got.some((m) => m.cmd === 'stremio_profile' && m.id === 'p2'), 'picked');
         tap('stremio:unlink'); await f2();
         assert.ok(texts().indexOf('Press again to unlink') >= 0, 'asks twice');
         tap('stremio:unlink'); await f2(); await f2();

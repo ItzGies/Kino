@@ -24,6 +24,7 @@ on:
       - native/kn-kino-d/applock.js
       - native/kn-kino-d/usage.js
       - native/kn-kino-d/stremio.js
+      - native/kn-kino-d/watched.js
       - native/kn-kino-d/intro.js
       - native/kn-kino-d/thumb.js
       - native/kn-kino-d/vendor/**
