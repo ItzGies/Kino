@@ -340,7 +340,9 @@ class Model {
             const s = (x, n) => (typeof x === 'string' ? x.slice(0, n) : null);
             this.stremio = { state: ['signed_in', 'code', 'signed_out'].indexOf(m.state) >= 0 ? m.state : 'signed_out', email: s(m.email, 120), code: s(m.code, 12),
                 link: typeof m.link === 'string' && /^https?:\/\/\S+$/.test(m.link) ? m.link.slice(0, 300) : null, synced: Number(m.synced) || 0, addons: m.addons !== false,
-                syncing: m.syncing === true, error: s(m.error, 200), t: Date.now() };
+                syncing: m.syncing === true, error: s(m.error, 200), t: Date.now(),
+                profiles: (Array.isArray(m.profiles) ? m.profiles : []).filter((x) => x && typeof x.id === 'string' && typeof x.name === 'string').slice(0, 10), profile: s(m.profile, 80) || '' };
+            if (m.changed > 0 && this.plist) this.openPlaylist(this.plist.id, this.plist.title);   // (its ticks)
             if (m.changed > 0) { this.feed('wl'); this.feed('hist'); this.loadPlaylists(); this.askFresh(true); }   // (Continue watching came from the account)
         } else if (m.ev === 'usage') {                                              // (the Settings card: data this month)
             this.usage = { month: String(m.month || ''), bytes: Math.max(0, Number(m.bytes) || 0), trip: Math.max(0, Number(m.trip) || 0), t: Date.now() };

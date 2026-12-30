@@ -48,6 +48,20 @@ module.exports = function stremioPage(o) {
                 line(X0, t('Continue watching follows you between Kino and Stremio on your TV, phone or computer. Kino syncs when it opens, every 10 minutes and after a film or episode.'), 22, C.dim);
                 line(X0, s.addons ? t('Addons: your own, and those of your Stremio account') : t('Addons: Kino keeps its own list'), 24, C.text);
                 if (s.error) line(X0, s.error, 22, '#ffb3b3');
+                // the account's profiles (Stremio Supporters): each has its own Continue watching
+                if (s.profiles && s.profiles.length > 1) {
+                    line(X0, t('Profile: use the one you watch with on your TV'), 24, C.text);
+                    let px = X0;
+                    s.profiles.forEach((p, i) => {
+                        const on = p.id === s.profile, key = 'stremio:profile' + i, f = o.focus() === key, w = Math.max(120, cv.textWidth(p.name, 24, LITB) + 56);
+                        if (px + w > W - 40) return;
+                        cv.roundRect(px, y - 14, w, 56, 28, f ? '#ffffff' : on ? C.red : '#1b212d');
+                        cv.text(p.name, px + w / 2, y + 23, 24, f ? '#0f0f0f' : '#ffffff', { literal: true, font: 'bold', align: 'center' });
+                        if (cv.own) cv.target(px, y - 14, w, 56, () => { if (!on) send('stremio_profile', { id: p.id }); }, key, 28);
+                        px += w + 14;
+                    });
+                    y += 66;
+                }
                 buttons.push([t('Sync now'), () => send('stremio_sync'), 'stremio:sync', null, true]);
                 buttons.push([s.addons ? t('Use Kino\'s own addons') : t('Use my Stremio addons'), () => send('stremio_addons', { on: !s.addons }), 'stremio:addons']);
                 buttons.push([armed > Date.now() ? t('Press again to unlink') : t('Unlink'), () => {

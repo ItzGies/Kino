@@ -1426,6 +1426,7 @@ mgu.run({
             if (r) cv.strokeRoundRect(x, y, w, h, r, 2, C.bg);
         }
         /* a tile: the 16:9 picture (its length, the part watched, NOW PLAYING), two lines of title, the rating and the rest */
+        const SEEN = { done: true, ms: 1, total: 1 };
         function drawTile(cv, r, x, y, key) {
             const cur = r.id === model.id && model.active();
             if (key === focusKey) focusCard(cv, x, y);
@@ -1434,7 +1435,7 @@ mgu.run({
             const pid = th && cv.place ? slot(r.id, th) : null;
             if (pid) cv.picture(pid, x, y, TW, TH, 14);
             else placeholder(cv, x, y, TW, TH, 14);
-            const p = model.pos[r.id];   // watched here: a bar along the picture's foot
+            const p = model.pos[r.id] || (r.seen ? SEEN : null);   // watched here, or ticked in the Stremio account: a bar along the picture's foot
             const frac = p ? (p.done ? 1 : Math.min(1, p.ms / p.total)) : r.watched_pct > 0 ? r.watched_pct / 100 : 0;
             if (frac > 0) {
                 cv.roundRect(x + 12, y + TH - 14, TW - 24, 6, 3, '#00000088');
@@ -2045,9 +2046,9 @@ mgu.run({
             const eps = vids.filter((r) => seasonOf(r) !== null);
             if (!model.can('kino') || eps.length < 2 || eps.length < vids.length * 0.8) return null;
             const seasons = eps.map(seasonOf).filter((s, i, a) => a.indexOf(s) === i).sort((a, b) => a - b);
-            const done = (r) => !!(model.pos[r.id] && model.pos[r.id].done);
+            const done = (r) => (model.pos[r.id] ? !!model.pos[r.id].done : r.seen === true);
             let last = -1;
-            eps.forEach((r, i) => { if (model.pos[r.id]) last = i; });
+            eps.forEach((r, i) => { if (model.pos[r.id] || r.seen) last = i; });
             const up = last < 0 ? null : done(eps[last]) ? eps[last + 1] || null : eps[last];
             if (seasonSel[p.id] === undefined || seasons.indexOf(seasonSel[p.id]) < 0) seasonSel[p.id] = up ? seasonOf(up) : seasons[0];
             const cur = seasonSel[p.id], inSeason = eps.filter((r) => seasonOf(r) === cur), seen = inSeason.filter(done).length;
