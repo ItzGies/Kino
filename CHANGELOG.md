@@ -497,3 +497,10 @@ First version, forked from RideTube (app 0.7.4, jap-ridetube-d 0.5.15; its histo
 
 - iDrive 8 showed a drawn "KN" in the menu and the Store: the build looked for the icon under the iDrive 8 app's own id.
   It has Kino's icon now, the same file as iDrive 7. Nothing else changed.
+
+## Development: faster CI, CLAUDE.md (31 December 2026)
+
+- prebuilt.yml: the parts run side by side, and only those whose files changed since the last run that passed
+  (tools/ci_plan.py). ytdec and FFmpeg are built, and committed, only when their own files change. Nothing changes on
+  the car.
+- CLAUDE.md: the layout, the rules, which test for what, and the release steps, for a new session.

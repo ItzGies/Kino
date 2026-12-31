@@ -1,62 +1,59 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# Builds the two programs the MGU Store cannot build on the head unit and commits them, so the repository can be added
-# to the Store as a repo tree (mgu-repo.json) and installed straight from GitHub:
-#   native/kn-kino-d/prebuilt/ytdec       the GPU video decoder (native/ytdec, Ubuntu 18.04 toolchain in docker)
+# Builds what the MGU Store cannot build on the head unit, tests everything that changed and commits the results, so the
+# repository can be added to the Store as a repo tree (mgu-repo.json) and installed straight from GitHub:
+#   native/kn-kino-d/prebuilt/ytdec             the GPU video decoder (native/ytdec, Ubuntu 18.04 toolchain in docker)
 #   native/kn-ffmpeg/prebuilt/ffmpeg, ffprobe   a minimal FFmpeg (native/kn-ffmpeg/build-ffmpeg.sh, in Ubuntu 18.04)
-# Both link only the glibc 2.27 the MGU has. The fetcher and daemon tests run against the FFmpeg just built before
-# anything is committed. Run it from the Actions tab (Run workflow), or it runs when their sources change on main.
+#   native/kn-tube-d/prebuilt, apps/kn_kino8    yt-dlp and ytaud; the iDrive 8 app, made from apps/kn_kino and kit
+# Both programs link only the glibc 2.27 the MGU has. The parts run side by side, and only those whose files changed since
+# the last run that passed (tools/ci_plan.py says which); nothing is committed unless all that ran passed. Run it from the
+# Actions tab (Run workflow) for all of it. One part failed for a reason outside (YouTube refusing the runner): "Re-run
+# failed jobs" repeats that part alone.
 name: prebuilt
 on:
   workflow_dispatch:
   push:
     branches: [main]
     paths:
-      - native/ytdec/**
-      - native/kn-ffmpeg/build-ffmpeg.sh
-      - native/kn-kino-d/kinofetch.py
-      - native/kn-kino-d/kino.js
-      - native/kn-kino-d/ytd.js
-      - native/kn-kino-d/test/**
-      - kit/tools/oapgen/gen.js
-      - native/kn-kino-d/audio7.js
-      - native/kn-kino-d/audio8/**
-      - native/kn-kino-d/handover.js
-      - native/kn-kino-d/applock.js
-      - native/kn-kino-d/usage.js
-      - native/kn-kino-d/stremio.js
-      - native/kn-kino-d/watched.js
-      - native/kn-kino-d/intro.js
-      - native/kn-kino-d/thumb.js
-      - native/kn-kino-d/vendor/**
-      - native/kn-kino-d/livetest.js
-      - native/kn-tube-d/**
-      - native/ytaud/**
-      - native/jap-node22/**
-      - mgu-repo.json
-      # the iDrive 8 app (apps/kn_kino8) is made from these
+      - native/**
       - apps/kn_kino/**
       - kit/**
-      - tools/stage_kino8.py
+      - tools/**
+      - mgu-repo.json
       - .github/workflows/prebuilt.yml
+      - '!native/**/*.md'
 permissions:
   contents: write
+  actions: read
 concurrency:
   group: prebuilt
   cancel-in-progress: false
 jobs:
-  build:
+  check:
+    name: What changed, quick checks
     runs-on: ubuntu-24.04
-    timeout-minutes: 120
+    timeout-minutes: 15
+    outputs:
+      native: ${{ steps.plan.outputs.native }}
+      film: ${{ steps.plan.outputs.film }}
+      tube: ${{ steps.plan.outputs.tube }}
+      app: ${{ steps.plan.outputs.app }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          filter: blob:none
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.12'
-      - name: Test tools (the system FFmpeg with libx264 makes the test movies)
-        run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg python3 >/dev/null
+      - name: What changed since the last run that passed
+        id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          base=
+          [ "$GITHUB_EVENT_NAME" = workflow_dispatch ] || base=$(gh run list -w prebuilt.yml -b main -s success -L 1 --json headSha --jq '.[0].headSha' || true)
+          echo "since: ${base:-everything}"
+          python3 tools/ci_plan.py "$base" | tee -a "$GITHUB_OUTPUT"
 
       - name: Everything the apps require is here or in the Store, for iDrive 7 and 8; Node.js 22 unpacks and runs on glibc 2.27
         run: |
@@ -65,6 +62,25 @@ jobs:
           (cd /tmp/n22 && node unpack.js)
           docker run --rm -v /tmp/n22:/n ubuntu:18.04 sh -c '[ -e /lib/ld-linux-x86-64.so.2 ] || ln -s /lib64/ld-linux-x86-64.so.2 /lib/; ldd --version | head -1; /n/check.sh && /n/bin/node -p process.version'
 
+      - name: One file for both services; all of it parses on the car's Node 8
+        run: |
+          # iDrive 7's sound and iDrive 8's sound.js (docs/YOUTUBE.md)
+          cmp native/kn-kino-d/audio7.js native/kn-tube-d/audio7.js
+          cmp native/kn-kino-d/audio8/sound.js native/kn-tube-d/sound.js
+          cmp native/kn-kino-d/handover.js native/kn-tube-d/handover.js
+          cmp native/kn-kino-d/applock.js native/kn-tube-d/applock.js
+          cmp native/kn-kino-d/usage.js native/kn-tube-d/usage.js
+          node native/kn-kino-d/test/test_handover.js
+          node kit/tools/test_node8.js
+
+  native:
+    name: ytdec and FFmpeg
+    needs: check
+    if: needs.check.outputs.native == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
       - name: ytdec (native/ytdec, make target in its Ubuntu 18.04 image)
         run: |
           cd native/ytdec
@@ -99,90 +115,220 @@ jobs:
           [ -e /lib/ld-linux-x86-64.so.2 ] || sudo ln -s /lib64/ld-linux-x86-64.so.2 /lib/ld-linux-x86-64.so.2
           native/kn-ffmpeg/prebuilt/ffprobe -hide_banner -version | head -1
 
-      - name: Fetcher and daemon tests against the built FFmpeg
+      - uses: actions/upload-artifact@v4
+        with:
+          name: programs
+          path: |
+            native/kn-kino-d/prebuilt/ytdec
+            native/kn-ffmpeg/prebuilt
+          include-hidden-files: true
+
+  film:
+    name: Film service, ${{ matrix.part }}
+    needs: [check, native]
+    if: "!cancelled() && needs.check.result == 'success' && (needs.native.result == 'success' || needs.native.result == 'skipped') && needs.check.outputs.film == 'true'"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - part: fetcher
+            run: |
+              python3 -I test/test_kinofetch.py
+              node test/test_intro.js
+              node test/test_thumb.js
+              node test/test_proxy.js
+          - part: iDrive 7
+            run: node test/test_kino.js
+          - part: iDrive 8
+            run: KINO_CAR=8 node test/test_kino.js
+          - part: iDrive 8 sound
+            run: |
+              node test/id8/test_sound.js
+              node test/id8/test_sdkread.js
+              node test/id8/test_settle.js
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: The programs just built, when they changed
+        if: needs.native.result == 'success'
+        uses: actions/download-artifact@v4
+        with:
+          name: programs
+          path: native
+      - name: Test tools (the system FFmpeg with libx264 makes the test movies), the car's loader path
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg python3 >/dev/null
+          [ -e /lib/ld-linux-x86-64.so.2 ] || sudo ln -s /lib64/ld-linux-x86-64.so.2 /lib/ld-linux-x86-64.so.2
+          chmod +x native/kn-ffmpeg/prebuilt/ff* && native/kn-ffmpeg/prebuilt/ffprobe -hide_banner -version | head -1
+      - name: Tests against Kino's own FFmpeg
+        working-directory: native/kn-kino-d
         env:
           KINO_FFMPEG: ${{ github.workspace }}/native/kn-ffmpeg/prebuilt/ffmpeg
           KINO_FFPROBE: ${{ github.workspace }}/native/kn-ffmpeg/prebuilt/ffprobe
-        run: |
-          cd native/kn-kino-d
-          python3 -I test/test_kinofetch.py
-          node test/test_intro.js
-          node test/test_thumb.js
-          node test/test_kino.js
-          KINO_CAR=8 node test/test_kino.js
-          node test/id8/test_sound.js
-          node test/id8/test_sdkread.js
-          node test/id8/test_settle.js
-          node test/test_proxy.js
+        run: ${{ matrix.run }}
 
-      - name: The YouTube service (kn-tube-d) - yt-dlp packed for the car's Python 3.12, ytaud, its tests
+  tube:
+    name: YouTube service, ${{ matrix.part }}
+    needs: [check, native]
+    if: "!cancelled() && needs.check.result == 'success' && (needs.native.result == 'success' || needs.native.result == 'skipped') && needs.check.outputs.tube == 'true'"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - part: iDrive 7                  # Kino's audio7.js behind sound7.js
+            run: node test/test_ytd.js
+          - part: the fork's sound          # its own sound class, as its repository tests it
+            run: MGU_KN_SOUND7=0 node test/test_ytd.js
+          - part: iDrive 8 sound
+            run: |
+              node test/test_sdkread.js
+              node test/test_sound.js
+          - part: fetcher
+            run: |
+              python3.12 -I ../ytaud/test_ytaud.py build/ytaud >/tmp/out.txt 2>&1 || { cat /tmp/out.txt; exit 1; }
+              node test/test_thumb.js
+              python3.12 -I test/test_ytfetch.py
+              python3.12 -I test/test_ytalsa.py >/tmp/out.txt 2>&1 || { cat /tmp/out.txt; exit 1; }
+              node test/test_proxy.js
+              python3.12 -I test/test_proxy.py
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: The programs just built, when they changed
+        if: needs.native.result == 'success'
+        uses: actions/download-artifact@v4
+        with:
+          name: programs
+          path: native
+      - name: yt-dlp packed for the car's Python 3.12, ytaud
         run: |
-          sudo apt-get install -y -qq libjpeg-turbo-progs file gcc libc6-dev git >/dev/null
-          # one file for both services: iDrive 7's sound and iDrive 8's sound.js (docs/YOUTUBE.md)
-          cmp native/kn-kino-d/audio7.js native/kn-tube-d/audio7.js
-          cmp native/kn-kino-d/audio8/sound.js native/kn-tube-d/sound.js
-          cmp native/kn-kino-d/handover.js native/kn-tube-d/handover.js
-          cmp native/kn-kino-d/applock.js native/kn-tube-d/applock.js
-          cmp native/kn-kino-d/usage.js native/kn-tube-d/usage.js
-          node native/kn-kino-d/test/test_handover.js
+          sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg python3 libjpeg-turbo-progs file gcc libc6-dev git >/dev/null
           cd native/kn-tube-d
           sh tools/build_pyz.sh python3.12
           [ -f vendor/jpeg-js/decoder.js ] || sh tools/vendor_jpeg.sh
           sh ../ytaud/build.sh "$PWD/build/ytaud"
-          python3.12 -I ../ytaud/test_ytaud.py build/ytaud >/tmp/out.txt 2>&1 || { cat /tmp/out.txt; exit 1; }
-          node test/test_ytd.js                       # iDrive 7: Kino's audio7.js behind sound7.js
-          MGU_KN_SOUND7=0 node test/test_ytd.js       # the fork's own sound class, as its repository tests it
-          node test/test_sdkread.js
-          node test/test_sound.js
-          node test/test_thumb.js
-          python3.12 -I test/test_ytfetch.py
-          python3.12 -I test/test_ytalsa.py >/tmp/out.txt 2>&1 || { cat /tmp/out.txt; exit 1; }
-          node test/test_proxy.js
-          python3.12 -I test/test_proxy.py
-          mkdir -p prebuilt
-          cp build/ytdlp.pyz build/ytaud prebuilt/
-          cp ../kn-kino-d/prebuilt/ytdec prebuilt/ytdec   # the same decoder (its picture goes to mgu-video-kino)
+      - name: Tests
+        working-directory: native/kn-tube-d
+        run: ${{ matrix.run }}
+      - if: matrix.part == 'fetcher'
+        uses: actions/upload-artifact@v4
+        with:
+          name: tube
+          path: |
+            native/kn-tube-d/build/ytdlp.pyz
+            native/kn-tube-d/build/ytaud
 
-      - name: App kit tests
+  app:
+    name: App, ${{ matrix.part }}
+    needs: check
+    if: needs.check.outputs.app == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - part: kit and pages
+            run: |
+              node kit/tools/test_runtime.js
+              node kit/tools/test_life.js
+              node kit/tools/test_parked.js
+              node kit/tools/test_kino_ui.js
+          - part: extras
+            run: |
+              node kit/tools/test_kino_extras.js
+              node kit/tools/test_kino_more.js
+              node kit/tools/test_tz.js
+              node kit/tools/test_keyboard.js
+              node kit/tools/test_kino_video8.js
+              KINO_HMI=ID7 node kit/tools/test_kino_video8.js
+          - part: iDrive 8                  # a source package linked by the MGU Store's own linker
+            run: |
+              cmp apps/kn_kino/icon.png apps/kn_kino8/package/rhmiData/variantGroups/Common/images/kn_kino8_icon.png
+              node kit/tools/test_node8.js
+              git clone -q --depth 1 https://github.com/robertnisipeanu/mgu-store /tmp/mgu-store
+              MGU_STORE=/tmp/mgu-store node kit/tools/test_mgu8.js
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Both apps, built with a stand-in oap-sdk
         run: |
-          node kit/tools/test_runtime.js
-          node kit/tools/test_life.js
-          node kit/tools/test_parked.js
-
-      - name: Kino app tests (built with a stand-in oap-sdk)
-        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg >/dev/null
           mkdir -p /tmp/kb && cp -a . /tmp/kb && cd /tmp/kb
           mkdir -p oap-sdk && echo '{"name":"oap-sdk","version":"0.0.0-test"}' > oap-sdk/package.json && echo 'module.exports={};' > oap-sdk/index.js
           python3 kit/tools/build.py kn_kino
-          node kit/tools/test_runtime.js
-          node kit/tools/test_kino_ui.js
-          node kit/tools/test_kino_extras.js
-          node kit/tools/test_kino_more.js
-          node kit/tools/test_tz.js
-
-      - name: Kino on iDrive 8 (kn_kino8, a source package linked by the MGU Store's own linker)
-        run: |
-          cd /tmp/kb
-          git clone -q --depth 1 https://github.com/robertnisipeanu/mgu-store /tmp/mgu-store
           python3 kit/tools/build.py --hmi ID8 kn_kino
           python3 tools/stage_kino8.py
-          cmp apps/kn_kino/icon.png apps/kn_kino8/package/rhmiData/variantGroups/Common/images/kn_kino8_icon.png
-          node kit/tools/test_node8.js
-          node kit/tools/test_keyboard.js
-          node kit/tools/test_kino_video8.js
-          KINO_HMI=ID7 node kit/tools/test_kino_video8.js
-          MGU_STORE=/tmp/mgu-store node kit/tools/test_mgu8.js
+      - name: Tests
+        working-directory: /tmp/kb
+        run: ${{ matrix.run }}
+      - if: matrix.part == 'iDrive 8'
+        uses: actions/upload-artifact@v4
+        with:
+          name: app8
+          path: /tmp/kb/apps/kn_kino8
+          include-hidden-files: true
 
-      - name: Commit the programs
-        run: |
-          cp kit/tools/oapgen/gen.js native/kn-kino-d/prebuilt/oapgen.js
-          cp LICENSE THIRD_PARTY_LICENSES native/kn-kino-d/prebuilt/
-          cp kit/tools/oapgen/gen.js native/kn-tube-d/prebuilt/oapgen.js
-          cp LICENSE THIRD_PARTY_LICENSES native/kn-tube-d/prebuilt/
+  commit:
+    name: Commit the programs
+    needs: [check, native, film, tube, app]
+    if: "!cancelled() && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled')"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          filter: blob:none
+      - if: needs.native.result == 'success'
+        uses: actions/download-artifact@v4
+        with:
+          name: programs
+          path: native
+      - if: needs.tube.result == 'success'
+        uses: actions/download-artifact@v4
+        with:
+          name: tube
+          path: native/kn-tube-d/prebuilt
+      - if: needs.app.result == 'success'
+        uses: actions/download-artifact@v4
+        with:
+          name: app8
+          path: /tmp/kn_kino8
+      - run: |
+          for d in native/kn-kino-d native/kn-tube-d; do
+            cp kit/tools/oapgen/gen.js $d/prebuilt/oapgen.js
+            cp LICENSE THIRD_PARTY_LICENSES $d/prebuilt/
+          done
+          cp native/kn-kino-d/prebuilt/ytdec native/kn-tube-d/prebuilt/ytdec   # the same decoder (its picture goes to mgu-video-kino)
+          # (an artifact keeps no modes)
+          chmod 755 native/kn-kino-d/prebuilt/ytdec native/kn-tube-d/prebuilt/ytdec native/kn-ffmpeg/prebuilt/ffmpeg native/kn-ffmpeg/prebuilt/ffprobe
+          [ "$(git ls-files -s native/kn-tube-d/prebuilt/ytaud | cut -c1-6)" != 100755 ] || chmod 755 native/kn-tube-d/prebuilt/ytaud
+          if [ -d /tmp/kn_kino8 ]; then rm -rf apps/kn_kino8 && cp -a /tmp/kn_kino8 apps/kn_kino8; fi   # the iDrive 8 app as the Store installs it (tools/stage_kino8.py)
           git config user.name "kino-prebuilt"
           git config user.email "kino-prebuilt@users.noreply.github.com"
-          rm -rf apps/kn_kino8 && cp -a /tmp/kb/apps/kn_kino8 apps/   # the iDrive 8 app as the Store installs it (tools/stage_kino8.py)
           git add -f native/kn-kino-d/prebuilt native/kn-tube-d/prebuilt native/kn-ffmpeg/prebuilt apps/kn_kino8
           if git diff --cached --quiet; then echo "nothing changed"; exit 0; fi
-          git commit -m "prebuilt: ytdec, FFmpeg and the iDrive 8 app from ${GITHUB_SHA::7}"
+          git diff --cached --stat
+          git commit -q -m "prebuilt: ytdec, FFmpeg and the iDrive 8 app from ${GITHUB_SHA::7}"
+          git pull -q --rebase origin main   # (main can have moved on meanwhile)
           git push

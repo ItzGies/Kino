@@ -10,16 +10,18 @@ accounts). This file can be deleted once its content has moved into the other do
 ## Where things stand (31 December 2026)
 
 - On main: app 0.11.9, kn-kino-d 0.1.29, kn-tube-d 0.1.6, kn-ffmpeg 6.1.4, installed from the MGU Store as a repo tree
-  (`ItzGies/Kino`, branch `main`). CI (`.github/workflows/prebuilt.yml`) builds the programs, runs every test and
-  commits them. Work goes to `main`; as few branches as possible.
+  (`ItzGies/Kino`, branch `main`). CI (`.github/workflows/prebuilt.yml`) builds the programs, tests what
+  changed and commits them (the release steps: [CLAUDE.md](../CLAUDE.md)). Work goes to `main`; as few branches as possible.
 - Confirmed on the iDrive 7 car: everything up to 0.11.0 (movies, YouTube mode, Stremio sync, Skip intro).
 - iDrive 8 (`kn_kino8`), on a friend's car with 0.11.3 (27 Dec 2026): the app draws, films and YouTube have sound
   through DynamicMediaPlayerTempMedia. No picture and no phone page there; fixed in 0.11.5 (the user: "seems to
   work", 27 Dec) and 0.11.4 (not yet confirmed).
-- In progress: **Live TV**, iDrive 7 only for now, channels from Stremio addons. The sound first: BMW's
-  player takes a file that is filled while it plays but reads about 7 MB ahead, so the Live sound test (Settings >
-  Diagnostics; CHANGELOG 0.11.2) looks for a file with enough bytes a second to make that short. Then: HLS in kn-ffmpeg and a live
-  mode in kinofetch.py; then a Live tab, shown only when an addon offers channels.
+- Parked: **Live TV** (channels from Stremio addons, iDrive 7 first), until the owner decides whether he wants it for
+  free-to-stream channels. Known: BMW's player takes a file that is filled while it plays but reads 8-9 MB ahead; AAC in
+  32 kB slots makes that 6 s, and filled 10 s ahead it played without a gap (Settings > Diagnostics, Live sound test).
+  Left to do: HLS in kn-ffmpeg, a live mode in kinofetch.py, a Live tab shown only when an addon offers channels.
+- Waiting for word from a car: the Stremio sync of 0.11.7 and 0.11.8 (ticks, profiles, progress from the TV), Skip intro
+  from 0.11.6, the iDrive 8 phone page (0.11.4), an iDrive 8 install with no other source (31 Dec), its icon (0.11.9).
 
 ## Decisions (and why)
 
