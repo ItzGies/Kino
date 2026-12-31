@@ -3,6 +3,7 @@
 (without node_modules/oap-sdk: the head unit makes it from an app already on the car), the tool kits (the service, Full-width touch),
 jap-node22 (which kn-kino-d requires) and the app icon. Upload every file of dist/release/ as an asset of a GitHub
 release tagged `catalog`.
+(Not how Kino is installed: the Store reads branch `main` itself, mgu-repo.json, with jap-node22 from native/jap-node22.)
 
 jap-node22 is the JustAnotherPU/mgu-apps artifact byte for byte (same id, version, file), so this catalog installs
 Kino on its own; it is never built here. It is taken from --node22 (a path or an https URL), by default the mgu-apps
