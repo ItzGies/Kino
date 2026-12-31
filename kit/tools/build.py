@@ -434,8 +434,9 @@ def manifest_for(spec, hmi='ID7'):
     return {'proxies': proxies, 'services': ID8_SERVICES if hmi == 'ID8' else PLATFORM_SERVICES}
 
 
-def make_icon(spec, out):
-    src = os.path.join(APPS, spec['id'], 'icon.png')
+def make_icon(spec, out, src_id=None):
+    # (src_id: the app's folder; for iDrive 8 the id is another one, kn_kino8, which has no folder with an icon)
+    src = os.path.join(APPS, src_id or spec['id'], 'icon.png')
     if os.path.exists(src):
         shutil.copy(src, out)
         return
@@ -778,7 +779,7 @@ def build(app_id, language='en', hmi='ID7'):
     json.dump(uidesc, open(os.path.join(pr, 'uiDescriptions', hmi, 'uiDescription.json'), 'w', encoding='utf-8', newline='\n'), indent=1)
     for lang in LANGS:
         json.dump(tables[lang], open(os.path.join(pr, 'variantGroups', 'Common', 'texts', lang + '.json'), 'w', encoding='utf-8', newline='\n'), ensure_ascii=False)
-    make_icon(spec, os.path.join(pr, 'variantGroups', 'Common', 'images', icon))
+    make_icon(spec, os.path.join(pr, 'variantGroups', 'Common', 'images', icon), src_id)
 
     ir = os.path.join(stage, 'rhmiData')
     os.makedirs(os.path.join(ir, 'uiDescription'))

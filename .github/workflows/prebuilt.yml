@@ -166,6 +166,7 @@ jobs:
           git clone -q --depth 1 https://github.com/robertnisipeanu/mgu-store /tmp/mgu-store
           python3 kit/tools/build.py --hmi ID8 kn_kino
           python3 tools/stage_kino8.py
+          cmp apps/kn_kino/icon.png apps/kn_kino8/package/rhmiData/variantGroups/Common/images/kn_kino8_icon.png
           node kit/tools/test_node8.js
           node kit/tools/test_keyboard.js
           node kit/tools/test_kino_video8.js

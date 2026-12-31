@@ -492,3 +492,8 @@ First version, forked from RideTube (app 0.7.4, jap-ridetube-d 0.5.15; its histo
   and version as theirs, so it is not installed twice. Without its debug info and gzipped (GitHub takes no file over
   100 MB); the car unpacks it at the install and checks its sha256.
 - kit/tools/test_requires.py: everything an app here requires must be here or in the Store's own sources, per iDrive.
+
+## Kino 0.11.9: the same icon on iDrive 8
+
+- iDrive 8 showed a drawn "KN" in the menu and the Store: the build looked for the icon under the iDrive 8 app's own id.
+  It has Kino's icon now, the same file as iDrive 7. Nothing else changed.
