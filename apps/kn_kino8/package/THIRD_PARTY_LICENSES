@@ -395,3 +395,8 @@ Google LLC; the name is used only to say what service the app is a client for.
     THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
     (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
     OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+11. native/jap-node22 - Node.js 22.23.4 (nodejs.org unofficial-builds, linux-x64-glibc-217; debug info removed, loader path
+   set): its licence and those of what it bundles are in native/jap-node22/prebuilt/LICENSE, installed with it. The build
+   script and check.sh are from JustAnotherPU/mgu-apps (MIT, native/jap-node22/LICENSE.mgu-apps); set-loader.js is
+   GPL-3.0-or-later (from the MGU Store).
