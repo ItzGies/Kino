@@ -114,23 +114,18 @@ SDK already on it, and installs the services from programs built by the `prebuil
 
 ### iDrive 7
 
-1. MGU Store → Sources → Add source → `JustAnotherPU/mgu-apps` → Releases. It has `jap-node22`, the Node.js the
-   services run on. Skip this if RideTube is installed.
-2. Sources → Add source → `ItzGies/Kino` → **Branch** → `main`.
-3. Store → **Kino** → Install. It brings `kn-kino-d`, `kn-tube-d` and `kn-ffmpeg`. Restart the head unit if the Store asks.
-4. Open Kino. Movies, Series and YouTube work straight away. To play movies and series, add a direct-link stream
+1. MGU Store → Sources → Add source → `ItzGies/Kino` → **Branch** → `main`.
+2. Store → **Kino** → Install. Everything it needs comes with it. Restart the head unit if the Store asks.
+3. Open Kino. Movies, Series and YouTube work straight away. To play movies and series, add a direct-link stream
    addon ([below](#stream-addons-you-need-a-direct-link-addon)).
 
 ### iDrive 8 (in testing)
 
-Kino's iDrive 8 version is its own app (`kn_kino8`: touch only, an on-screen keyboard) on the same services. Its
-sound goes through BMW's media player the way [BeeMTube2](https://github.com/waliworld/iDrive8-RideTube) found on
-G-series cars. Not yet confirmed on a car; please report what you see (Settings → Diagnostics).
+The same steps; the Store shows the iDrive 8 version (`kn_kino8`: touch only, an on-screen keyboard) on the same
+services. Its sound goes through BMW's media player the way [BeeMTube2](https://github.com/waliworld/BeeMTube) found on
+G-series cars. Please report what you see (Settings → Diagnostics).
 
-1. Node.js 22 for iDrive 8: Sources → Add source → `waliworld/iDrive8-RideTube` → Releases. Skip this if BeeMTube2
-   is installed.
-2. Sources → Add source → `ItzGies/Kino` → **Branch** → `main`.
-3. Store → **Kino** (the iDrive 8 one) → Install. Restart the head unit if the Store asks.
+No other source is needed: Node.js 22 (`jap-node22`) is in this one since 31 December 2026, for both.
 
 <details>
 <summary><b>Requirements</b></summary>
@@ -138,7 +133,9 @@ G-series cars. Not yet confirmed on a car; please report what you see (Settings 
 - BMW with iDrive 7 (MGU, `ID7`) or iDrive 8 (MGU21, `ID8`), the [MGU Store](https://github.com/robertnisipeanu/mgu-store) installed.
 - Internet through the Store's uplink (phone hotspot, Wi-Fi, LTE stick).
 - From the Store's sources: `mgu-render` 0.6.11+, `mgu-deploy` 0.7.0, `mgu-python` 1.0.2, `mgu-inputgate` 1.0.0;
-  from `JustAnotherPU/mgu-apps`: `jap-node22`. Kino adds `kn-ffmpeg` (a minimal FFmpeg 6.1.2, about 20 MB on `/var/opt`).
+  these are in the Store already.
+- From Kino's own source: `kn-kino-d`, `kn-tube-d`, `kn-ffmpeg` (a minimal FFmpeg 6.1.2, about 20 MB on `/var/opt`) and
+  `jap-node22` (Node.js 22, about 150 MB; not installed again when RideTube, BeeMTube2 or Moonride brought it).
 
 </details>
 

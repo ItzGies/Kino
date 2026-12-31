@@ -7,7 +7,7 @@ then [DESIGN.md](DESIGN.md), [DEVELOPMENT.md](DEVELOPMENT.md) and the [CHANGELOG
 This repository is public: nothing secret goes in here (no keys, no VINs, no addon links with tokens, no debrid
 accounts). This file can be deleted once its content has moved into the other docs.
 
-## Where things stand (30 December 2026)
+## Where things stand (31 December 2026)
 
 - On main: app 0.11.8, kn-kino-d 0.1.29, kn-tube-d 0.1.6, kn-ffmpeg 6.1.4, installed from the MGU Store as a repo tree
   (`ItzGies/Kino`, branch `main`). CI (`.github/workflows/prebuilt.yml`) builds the programs, runs every test and

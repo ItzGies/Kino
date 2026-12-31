@@ -1,0 +1,55 @@
+{
+  "id": "jap-node22",
+  "kind": "tool",
+  "version": "22.23.4",
+  "license": "MIT",
+  "title": "Node.js 22",
+  "description": "Node.js 22 LTS (nodejs.org unofficial-builds linux-x64-glibc-217: the unit has glibc 2.27) for Kino's services, called by absolute path /var/opt/jap-node22/current/bin/node; BMW's apps keep the system Node 8. The same tool, id and version as in JustAnotherPU/mgu-apps, for iDrive 7 and iDrive 8: RideTube, BeeMTube2 and Moonride can use it too.",
+  "requires": {
+    "mgu-deploy": "0.7.0"
+  },
+  "uninstallable": true,
+  "optional": true,
+  "mguHmi": [
+    "ID7",
+    "ID8"
+  ],
+  "files": [
+    {
+      "path": "node.gz",
+      "from": "prebuilt/node.gz",
+      "mode": "0644"
+    },
+    {
+      "path": "node.sha256",
+      "from": "prebuilt/node.sha256",
+      "mode": "0644"
+    },
+    {
+      "path": "unpack.js",
+      "from": "unpack.js",
+      "mode": "0644"
+    },
+    {
+      "path": "LICENSE",
+      "from": "prebuilt/LICENSE",
+      "mode": "0644"
+    },
+    {
+      "path": "check.sh",
+      "from": "check.sh",
+      "mode": "0755"
+    }
+  ],
+  "activate": [
+    "node",
+    "unpack.js"
+  ],
+  "check": [
+    "check.sh"
+  ],
+  "units": [],
+  "enable": [],
+  "recmgr": [],
+  "restart": []
+}

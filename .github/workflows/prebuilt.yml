@@ -31,6 +31,8 @@ on:
       - native/kn-kino-d/livetest.js
       - native/kn-tube-d/**
       - native/ytaud/**
+      - native/jap-node22/**
+      - mgu-repo.json
       # the iDrive 8 app (apps/kn_kino8) is made from these
       - apps/kn_kino/**
       - kit/**
@@ -55,6 +57,13 @@ jobs:
           python-version: '3.12'
       - name: Test tools (the system FFmpeg with libx264 makes the test movies)
         run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg python3 >/dev/null
+
+      - name: Everything the apps require is here or in the Store, for iDrive 7 and 8; Node.js 22 unpacks and runs on glibc 2.27
+        run: |
+          python3 kit/tools/test_requires.py
+          rm -rf /tmp/n22 && mkdir /tmp/n22 && cp native/jap-node22/prebuilt/* native/jap-node22/unpack.js native/jap-node22/check.sh /tmp/n22/
+          (cd /tmp/n22 && node unpack.js)
+          docker run --rm -v /tmp/n22:/n ubuntu:18.04 sh -c '[ -e /lib/ld-linux-x86-64.so.2 ] || ln -s /lib64/ld-linux-x86-64.so.2 /lib/; ldd --version | head -1; /n/check.sh && /n/bin/node -p process.version'
 
       - name: ytdec (native/ytdec, make target in its Ubuntu 18.04 image)
         run: |

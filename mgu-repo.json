@@ -56,6 +56,11 @@
       "path": "native/kn-tube-d"
     },
     {
+      "id": "jap-node22",
+      "kind": "tool",
+      "path": "native/jap-node22"
+    },
+    {
       "id": "kn-ffmpeg",
       "kind": "tool",
       "path": "native/kn-ffmpeg"

@@ -484,3 +484,11 @@ First version, forked from RideTube (app 0.7.4, jap-ridetube-d 0.5.15; its histo
   car's is newer ...).
 - Still open: on the user's car an episode at 12 min left in Stremio showed no progress in Kino, right after a good
   sync. The profiles or the play that never got going would explain it; not confirmed.
+
+## Node.js 22 in Kino's own source (31 December 2026)
+
+- `jap-node22`, which both services need, is in this repository now (native/jap-node22), for iDrive 7 and iDrive 8. On
+  iDrive 8 the Store could not install Kino without another app's source: mgu-apps' one is for iDrive 7 only. The same id
+  and version as theirs, so it is not installed twice. Without its debug info and gzipped (GitHub takes no file over
+  100 MB); the car unpacks it at the install and checks its sha256.
+- kit/tools/test_requires.py: everything an app here requires must be here or in the Store's own sources, per iDrive.
